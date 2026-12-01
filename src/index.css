@@ -2522,3 +2522,46 @@
     width: 100%;
   }
 }
+
+/* Social tracker: package services + other creative entries */
+.soc-services {
+  padding: 12px 20px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
+}
+
+.soc-services p {
+  margin: 2px 0 0;
+  font-size: 14px;
+  color: var(--text);
+  white-space: pre-line;
+}
+
+.soc-other-list {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.soc-other {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+
+.soc-other.posted {
+  background: var(--brand-50);
+  color: var(--brand-600);
+}
+
+.soc-other em {
+  font-style: normal;
+  color: var(--muted);
+  margin-left: 2px;
+}

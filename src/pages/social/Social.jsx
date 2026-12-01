@@ -22,6 +22,7 @@ export default function Social() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [clientId, setClientId] = useState(null);
+  const [kind, setKind] = useState('all'); // all | recurring | one_time
 
   useEffect(() => {
     canUseSocial().then(setAccess);
@@ -43,7 +44,15 @@ export default function Social() {
     if (access) load();
   }, [access, month]);
 
-  const report = useMemo(() => (data ? buildReport(data) : null), [data]);
+  const report = useMemo(() => {
+    if (!data) return null;
+    const clients = kind === 'all' ? data.clients : data.clients.filter((c) => c.client_type === kind);
+    return buildReport({ ...data, clients });
+  }, [data, kind]);
+  const counts = useMemo(() => {
+    const list = (data?.clients || []).filter((c) => c.is_active);
+    return { all: list.length, recurring: list.filter((c) => c.client_type === 'recurring').length, one_time: list.filter((c) => c.client_type === 'one_time').length };
+  }, [data]);
 
   if (access === null) return <Loading />;
   if (!access) {
@@ -67,15 +76,30 @@ export default function Social() {
         actions={<MonthPicker value={month} onChange={setMonth} />}
       />
 
-      <Segmented
-        value={tab}
-        onChange={setTab}
-        options={[
-          { value: 'overview', label: 'Dashboard', icon: LayoutDashboard },
-          { value: 'update', label: 'Update postings', icon: PencilLine },
-          ...(isAdmin ? [{ value: 'settings', label: 'Settings', icon: Settings2 }] : []),
-        ]}
-      />
+      <div className="row-between wrap">
+        <Segmented
+          value={tab}
+          onChange={setTab}
+          options={[
+            { value: 'overview', label: 'Dashboard', icon: LayoutDashboard },
+            { value: 'update', label: 'Update postings', icon: PencilLine },
+            ...(isAdmin ? [{ value: 'settings', label: 'Settings', icon: Settings2 }] : []),
+          ]}
+        />
+        {tab !== 'settings' && (
+          <div className="segmented" role="tablist" aria-label="Client type">
+            {[
+              ['all', 'All clients'],
+              ['recurring', 'Retainers'],
+              ['one_time', 'One-time'],
+            ].map(([v, l]) => (
+              <button key={v} type="button" className={kind === v ? 'active' : ''} onClick={() => setKind(v)}>
+                {l} <span className="muted xs">{counts[v]}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
 
       {error && <Alert>{error}</Alert>}
 
@@ -171,7 +195,10 @@ function Overview({ report, month, onOpen }) {
                     <td data-label="">
                       <div className="row">
                         <Avatar name={c.client.name} size="sm" />
-                        <span className="strong">{c.client.name}</span>
+                        <div style={{ textAlign: 'left' }}>
+                          <div className="strong">{c.client.name}</div>
+                          <div className="xs muted">{c.client.client_type === 'one_time' ? 'One-time' : 'Retainer'}</div>
+                        </div>
                       </div>
                     </td>
                     <td data-label="Progress">
@@ -223,6 +250,7 @@ function UpdatePostings({ report, data, setData, month, clientId, setClientId, t
   const [editPkg, setEditPkg] = useState(false);
   const [detail, setDetail] = useState(null);
   const [busy, setBusy] = useState(null);
+  const [otherFor, setOtherFor] = useState(null); // { type, stage } — "what did you create?" prompt
 
   const list = report.clients.filter((c) => !q || c.client.name.toLowerCase().includes(q.toLowerCase()));
   const current = report.clients.find((c) => c.client.id === clientId) || report.clients[0] || null;
@@ -334,6 +362,12 @@ function UpdatePostings({ report, data, setData, month, clientId, setClientId, t
             </>
           }
         >
+          {!editPkg && current.otherServices && (
+            <div className="soc-services">
+              <span className="xs strong muted">Also in package</span>
+              <p>{current.otherServices}</p>
+            </div>
+          )}
           {editPkg ? (
             <PackageEditor client={current} types={report.types} setData={setData} toast={toast} onDone={() => setEditPkg(false)} />
           ) : (
@@ -348,7 +382,13 @@ function UpdatePostings({ report, data, setData, month, clientId, setClientId, t
                   <div className="soc-row-info">
                     <div className="strong">{r.type.name}</div>
                     <div className="xs muted">
-                      {r.quota ? `${r.quota} in package` : current.hasPackage ? 'Not in package' : 'No package'}
+                      {r.quota
+                        ? `${r.quota} in package`
+                        : r.type.kind === 'other' && current.otherServices
+                          ? 'See package notes above'
+                          : current.hasPackage
+                            ? 'Not in package'
+                            : 'No package'}
                       {r.stock > 0 && ` · ${r.stock} in stock`}
                     </div>
                     <div style={{ marginTop: 4 }}>
@@ -359,8 +399,24 @@ function UpdatePostings({ report, data, setData, month, clientId, setClientId, t
                       ) : null}
                     </div>
                   </div>
-                  <Stepper label="Posted" value={r.posted} busy={busy === `${r.type.id}-posted`} onMinus={() => subtract(r.type.id, 'posted')} onPlus={() => add(r.type.id, 'posted')} />
-                  <Stepper label="Created" value={r.created} muted busy={busy === `${r.type.id}-created`} onMinus={() => subtract(r.type.id, 'created')} onPlus={() => add(r.type.id, 'created')} />
+                  <Stepper
+                    label="Posted"
+                    value={r.posted}
+                    busy={busy === `${r.type.id}-posted`}
+                    onMinus={() => subtract(r.type.id, 'posted')}
+                    onPlus={() => (r.type.kind === 'other' ? setOtherFor({ type: r.type, stage: 'posted' }) : add(r.type.id, 'posted'))}
+                  />
+                  <Stepper
+                    label="Created"
+                    value={r.created}
+                    muted
+                    busy={busy === `${r.type.id}-created`}
+                    onMinus={() => subtract(r.type.id, 'created')}
+                    onPlus={() => (r.type.kind === 'other' ? setOtherFor({ type: r.type, stage: 'created' }) : add(r.type.id, 'created'))}
+                  />
+                  {r.type.kind === 'other' && (
+                    <OtherEntries logs={clientLogs.filter((l) => l.type_id === r.type.id)} />
+                  )}
                 </div>
               ))}
             </div>
@@ -378,13 +434,14 @@ function UpdatePostings({ report, data, setData, month, clientId, setClientId, t
                   <div className="list-main">
                     <div className="list-title">
                       {l.stage === 'posted' ? 'Posted' : 'Created'} {l.quantity > 1 ? `${l.quantity} × ` : ''}
-                      {typeName(data.types, l.type_id)}
+                      {isOther(data.types, l.type_id) && l.note ? l.note : typeName(data.types, l.type_id)}
                     </div>
                     <div className="list-sub">
                       {format(parseISO(l.log_date), 'EEE, dd MMM')}
+                      {isOther(data.types, l.type_id) && l.note ? ` · ${typeName(data.types, l.type_id)}` : ''}
                       {l.platform ? ` · ${l.platform}` : ''}
                       {l.profiles?.full_name ? ` · ${l.profiles.full_name}` : ''}
-                      {l.note ? ` · ${l.note}` : ''}
+                      {!isOther(data.types, l.type_id) && l.note ? ` · ${l.note}` : ''}
                     </div>
                   </div>
                   <div className="list-end">
@@ -404,6 +461,19 @@ function UpdatePostings({ report, data, setData, month, clientId, setClientId, t
         </Card>
       </div>
 
+      <OtherModal
+        target={otherFor}
+        clientName={current.client.name}
+        month={month}
+        defaultDate={defaultDate}
+        onClose={() => setOtherFor(null)}
+        onSave={async (entry) => {
+          await add(otherFor.type.id, otherFor.stage, entry);
+          setOtherFor(null);
+          toast('Saved');
+        }}
+      />
+
       <DetailModal
         entry={detail}
         types={data.types.filter((t) => t.is_active)}
@@ -421,6 +491,7 @@ function UpdatePostings({ report, data, setData, month, clientId, setClientId, t
 }
 
 const typeName = (types, id) => types.find((t) => t.id === id)?.name || 'Creative';
+const isOther = (types, id) => types.find((t) => t.id === id)?.kind === 'other';
 
 function Stepper({ label, value, onMinus, onPlus, busy, muted }) {
   return (
@@ -441,15 +512,27 @@ function Stepper({ label, value, onMinus, onPlus, busy, muted }) {
 
 function PackageEditor({ client, types, setData, toast, onDone }) {
   const [values, setValues] = useState(() => Object.fromEntries(client.rows.map((r) => [r.type.id, r.quota || ''])));
+  const [services, setServices] = useState(client.otherServices || '');
   const [saving, setSaving] = useState(false);
 
   const save = async () => {
     setSaving(true);
     const rows = types.map((t) => ({ client_id: client.client.id, type_id: t.id, monthly_quota: Math.max(0, parseInt(values[t.id], 10) || 0), updated_at: new Date().toISOString() }));
     const { data: saved, error } = await supabase.from('social_packages').upsert(rows, { onConflict: 'client_id,type_id' }).select('*');
+    if (error) {
+      setSaving(false);
+      return toast(cleanDbMessage(error), 'error');
+    }
+    const { error: e2 } = await supabase
+      .from('social_client_notes')
+      .upsert({ client_id: client.client.id, other_services: services.trim() || null, updated_at: new Date().toISOString() }, { onConflict: 'client_id' });
     setSaving(false);
-    if (error) return toast(cleanDbMessage(error), 'error');
-    setData((d) => ({ ...d, packages: [...d.packages.filter((p) => p.client_id !== client.client.id), ...(saved || [])] }));
+    if (e2) toast('Counts saved, but other services could not be saved. Run migrations/008_social_package_notes.sql.', 'error');
+    setData((d) => ({
+      ...d,
+      packages: [...d.packages.filter((p) => p.client_id !== client.client.id), ...(saved || [])],
+      notes: e2 ? d.notes : { ...(d.notes || {}), [client.client.id]: { client_id: client.client.id, other_services: services.trim() || null } },
+    }));
     toast('Package saved');
     onDone();
   };
@@ -472,6 +555,9 @@ function PackageEditor({ client, types, setData, toast, onDone }) {
           />
         </div>
       ))}
+      <Field label="Other services or creatives in the package" hint="Anything not counted above, e.g. 1 brochure a month, website banner updates, festival greetings.">
+        <textarea className="textarea" value={services} onChange={(e) => setServices(e.target.value)} placeholder="1 brochure a month, website banner updates" />
+      </Field>
       <div className="row" style={{ justifyContent: 'flex-end', marginTop: 6 }}>
         <Button onClick={onDone}>Cancel</Button>
         <Button variant="primary" loading={saving} onClick={save}>Save package</Button>
@@ -556,8 +642,13 @@ function DetailModal({ entry, types, month, onClose, onSave }) {
         <Field label="Post link" className="span-2">
           <input className="input" type="url" value={f.link} onChange={(e) => set({ link: e.target.value })} placeholder="https://instagram.com/p/…" />
         </Field>
-        <Field label="Note" className="span-2">
-          <input className="input" value={f.note} onChange={(e) => set({ note: e.target.value })} placeholder="Optional" />
+        <Field label={types.find((t) => t.id === f.type_id)?.kind === 'other' ? 'What was created' : 'Note'} className="span-2">
+          <input
+            className="input"
+            value={f.note}
+            onChange={(e) => set({ note: e.target.value })}
+            placeholder={types.find((t) => t.id === f.type_id)?.kind === 'other' ? 'e.g. Diwali brochure, menu card' : 'Optional'}
+          />
         </Field>
       </div>
     </Modal>
@@ -664,5 +755,80 @@ function SocialSettings({ types, toast, reload }) {
         </div>
       </Card>
     </div>
+  );
+}
+
+function OtherEntries({ logs }) {
+  if (!logs.length) return null;
+  return (
+    <div className="soc-other-list">
+      {logs.slice(0, 8).map((l) => (
+        <span key={l.id} className={`soc-other ${l.stage}`}>
+          <strong>{l.stage === 'posted' ? 'Posted' : 'Created'}</strong>
+          {l.quantity > 1 ? ` ${l.quantity}×` : ''} {l.note || 'No description'}
+          <em>{format(parseISO(l.log_date), 'dd MMM')}</em>
+        </span>
+      ))}
+      {logs.length > 8 && <span className="xs muted">+{logs.length - 8} more in activity below</span>}
+    </div>
+  );
+}
+
+function OtherModal({ target, clientName, month, defaultDate, onClose, onSave }) {
+  const [f, setF] = useState({ note: '', quantity: 1, log_date: defaultDate, link: '' });
+  const [saving, setSaving] = useState(false);
+  const [err, setErr] = useState(null);
+
+  useEffect(() => {
+    if (target) {
+      setF({ note: '', quantity: 1, log_date: defaultDate, link: '' });
+      setErr(null);
+    }
+  }, [target]);
+
+  if (!target) return null;
+  const set = (p) => setF((x) => ({ ...x, ...p }));
+  const verb = target.stage === 'posted' ? 'posted' : 'created';
+
+  const save = async () => {
+    if (!f.note.trim()) return setErr('Write what was ' + verb + '.');
+    setSaving(true);
+    await onSave({
+      note: f.note.trim(),
+      quantity: Math.max(1, Math.min(100, Number(f.quantity) || 1)),
+      log_date: f.log_date,
+      link: f.link.trim() || null,
+    });
+    setSaving(false);
+  };
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={`What was ${verb} for ${clientName}?`}
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" loading={saving} onClick={save}>Save</Button>
+        </>
+      }
+    >
+      <div className="form-grid">
+        <Field label={`${target.type.name} — description`} className="span-2">
+          <input className="input" autoFocus value={f.note} onChange={(e) => { set({ note: e.target.value }); setErr(null); }} placeholder="e.g. Diwali brochure, menu card, LinkedIn banner" />
+        </Field>
+        <Field label="How many">
+          <input className="input" type="number" min={1} max={100} value={f.quantity} onChange={(e) => set({ quantity: e.target.value })} />
+        </Field>
+        <Field label="Date">
+          <input className="input" type="date" value={f.log_date} min={ymd(startOfMonth(month))} max={ymd(endOfMonth(month))} onChange={(e) => set({ log_date: e.target.value })} />
+        </Field>
+        <Field label="Link (optional)" className="span-2">
+          <input className="input" type="url" value={f.link} onChange={(e) => set({ link: e.target.value })} placeholder="Drive / post link" />
+        </Field>
+      </div>
+      {err && <div style={{ marginTop: 10 }}><Alert>{err}</Alert></div>}
+    </Modal>
   );
 }

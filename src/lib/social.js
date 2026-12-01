@@ -17,7 +17,7 @@ export function resetSocialAccess() {
 
 export async function fetchSocialMonth(month) {
   const { startStr, endStr } = monthRange(month);
-  const [c, t, p, l] = await Promise.all([
+  const [c, t, p, l, n] = await Promise.all([
     supabase.rpc('social_clients'),
     supabase.from('social_content_types').select('*').order('sort_order').order('name'),
     supabase.from('social_packages').select('*'),
@@ -28,9 +28,12 @@ export async function fetchSocialMonth(month) {
       .lte('log_date', endStr)
       .order('log_date', { ascending: false })
       .order('created_at', { ascending: false }),
+    supabase.from('social_client_notes').select('*'),
   ]);
   for (const r of [c, t, p, l]) if (r.error) throw r.error;
-  return { clients: c.data || [], types: t.data || [], packages: p.data || [], logs: l.data || [] };
+  // package notes are optional (migration 008) — ignore if the table isn't there yet
+  const notes = n.error ? {} : Object.fromEntries((n.data || []).map((x) => [x.client_id, x]));
+  return { clients: c.data || [], types: t.data || [], packages: p.data || [], logs: l.data || [], notes };
 }
 
 /**
@@ -39,13 +42,14 @@ export async function fetchSocialMonth(month) {
  *   remaining = quota − posted, extra = posted − quota (only when the client has a package),
  *   stock = created − posted (made but not posted yet).
  */
-export function buildReport({ clients, types, packages, logs }) {
+export function buildReport({ clients, types, packages, logs, notes }) {
   const activeTypes = types.filter((t) => t.is_active || logs.some((l) => l.type_id === t.id));
   const byClient = clients
     .filter((c) => c.is_active || logs.some((l) => l.client_id === c.id))
     .map((c) => {
       const pk = packages.filter((p) => p.client_id === c.id);
-      const hasPackage = pk.some((p) => p.monthly_quota > 0);
+      const otherServices = (notes?.[c.id]?.other_services || '').trim();
+      const hasPackage = pk.some((p) => p.monthly_quota > 0) || !!otherServices;
       const rows = activeTypes.map((t) => {
         const quota = pk.find((p) => p.type_id === t.id)?.monthly_quota || 0;
         const mine = logs.filter((l) => l.client_id === c.id && l.type_id === t.id);
@@ -57,13 +61,15 @@ export function buildReport({ clients, types, packages, logs }) {
           posted,
           created,
           remaining: Math.max(0, quota - posted),
-          extra: hasPackage ? Math.max(0, posted - quota) : 0,
+          // "Other" creatives described only in words can't be counted against the package
+          extra: hasPackage && !(t.kind === 'other' && otherServices && quota === 0) ? Math.max(0, posted - quota) : 0,
           stock: Math.max(0, created - posted),
         };
       });
       const sum = (k) => rows.reduce((s, r) => s + r[k], 0);
       return {
         client: c,
+        otherServices,
         hasPackage,
         rows,
         quota: sum('quota'),
