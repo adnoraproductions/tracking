@@ -16,27 +16,19 @@ import { actualPay, generateRecurringInvoices, isRetainerBill, monthLedger } fro
 export default function FinanceOverview({ ledger, month, setMonth, currency, reload, actions, toast, setTab }) {
   const { clients, invoices } = ledger;
   const { startStr, endStr } = monthRange(month);
-  const [spend, setSpend] = useState({ expenses: 0, salaries: 0, salariesPaid: 0, expectedOnly: 0 });
+  const [spend, setSpend] = useState({ expenses: 0, salaries: 0 });
   const [generating, setGenerating] = useState(false);
 
   useEffect(() => {
     (async () => {
-      const [e, p, base] = await Promise.all([
+      const [e, p] = await Promise.all([
         supabase.from('fin_expenses').select('amount').gte('expense_date', startStr).lte('expense_date', endStr),
         supabase.from('payroll_records').select('*').eq('month', startStr),
-        supabase.from('employee_salaries').select('employee_id, monthly_salary, profiles(role, status)'),
       ]);
-      const records = p.data || [];
-      const have = new Set(records.map((x) => x.employee_id));
-      // people without a calculated payroll yet: count their monthly salary (same rule as Expenses)
-      const expected = (base.data || [])
-        .filter((x) => !have.has(x.employee_id) && x.profiles && x.profiles.role !== 'admin' && x.profiles.status !== 'inactive')
-        .reduce((s, x) => s + Number(x.monthly_salary || 0), 0);
+      // salaries = the amounts actually paid, as entered in Payroll ("Salary paid")
       setSpend({
         expenses: (e.data || []).reduce((s, x) => s + Number(x.amount), 0),
-        salaries: records.reduce((s, x) => s + actualPay(x), 0) + expected,
-        salariesPaid: records.filter((x) => x.status === 'paid').reduce((s, x) => s + actualPay(x), 0),
-        expectedOnly: expected,
+        salaries: (p.data || []).reduce((s, x) => s + actualPay(x), 0),
       });
     })();
   }, [startStr]);
@@ -55,7 +47,7 @@ export default function FinanceOverview({ ledger, month, setMonth, currency, rel
     none: { label: 'No activity yet', tone: 'gray', icon: Minus, color: '#fff' },
   }[status];
   const StatusIcon = STATUS.icon;
-  const cashFlow = m.received - spend.expenses - spend.salariesPaid;
+  const cashFlow = m.received - spend.expenses - spend.salaries;
 
   // this month's bills, grouped by client
   const byClient = useMemo(() => {
@@ -114,7 +106,7 @@ export default function FinanceOverview({ ledger, month, setMonth, currency, rel
           <div className="pnl">
             <div className="pnl-row"><span>Revenue (bills for {mName})</span><strong>{money(m.billed, currency)}</strong></div>
             <div className="pnl-row"><span>Expenses</span><strong>−{money(spend.expenses, currency)}</strong></div>
-            <div className="pnl-row"><span>Salaries (released {releaseDay})</span><strong>−{money(spend.salaries, currency)}</strong></div>
+            <div className="pnl-row"><span>Salaries paid (released {releaseDay})</span><strong>−{money(spend.salaries, currency)}</strong></div>
             <div className="pnl-row total"><span>Result</span><strong>{net < 0 ? '−' : ''}{money(Math.abs(net), currency)}</strong></div>
           </div>
         </div>
@@ -127,7 +119,7 @@ export default function FinanceOverview({ ledger, month, setMonth, currency, rel
         <Stat
           label={`Costs in ${mName}`}
           value={money(costs, currency)}
-          sub={`Expenses ${money(spend.expenses, currency)} · Salaries ${money(spend.salaries, currency)}${spend.expectedOnly ? ' (est.)' : ''}`}
+          sub={`Expenses ${money(spend.expenses, currency)} · Salaries paid ${money(spend.salaries, currency)}`}
           icon={Receipt}
           tone="violet"
         />
@@ -182,7 +174,7 @@ export default function FinanceOverview({ ledger, month, setMonth, currency, rel
             <div className="stack-sm">
               <div className="row-between small"><span className="muted">Received from clients</span><span className="tabular strong text-green">+{money(m.received, currency)}</span></div>
               <div className="row-between small"><span className="muted">Expenses</span><span className="tabular">−{money(spend.expenses, currency)}</span></div>
-              <div className="row-between small"><span className="muted">Salaries paid</span><span className="tabular">−{money(spend.salariesPaid, currency)}</span></div>
+              <div className="row-between small"><span className="muted">Salaries paid</span><span className="tabular">−{money(spend.salaries, currency)}</span></div>
               <div className="row-between" style={{ borderTop: '1px solid var(--border)', paddingTop: 8 }}>
                 <span className="strong small">Net cash</span>
                 <span className={`tabular strong ${cashFlow < 0 ? 'text-red' : 'text-green'}`}>{cashFlow < 0 ? '−' : '+'}{money(Math.abs(cashFlow), currency)}</span>

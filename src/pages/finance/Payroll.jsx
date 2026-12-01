@@ -6,7 +6,7 @@ import { friendlyError, cleanDbMessage } from '../../lib/hr';
 import { fetchPlans, fetchAssignments, fetchBonuses, incentivePayout } from '../../lib/incentives';
 import { money, monthRange, round1, ymd } from '../../lib/format';
 import { Card, Button, Badge, TierBadge, EmptyState, Alert, Loading, Modal, Field, Avatar, useConfirm } from '../../components/ui';
-import { actualPay, hasProcessed } from './shared';
+import { actualPay } from './shared';
 
 function workingDates(from, to, perWeek, holidaySet) {
   if (isAfter(from, to)) return [];
@@ -127,25 +127,22 @@ export default function Payroll({ month, currency, toast, settings }) {
     (s, r) => {
       const v = r.shown;
       s.base += Number(v.base_salary);
-      s.net += actualPay(v);
-      s.calc += Number(v.net_pay);
-      if (r.record?.status === 'paid') {
-        s.paid += actualPay(r.record);
-        s.paidCount += 1;
-      }
+      s.net += Number(v.net_pay);
+      s.paid += actualPay(v); // salary actually paid, as typed in "Salary paid"
+      if (r.record?.status === 'paid') s.paidCount += 1;
       if (r.record) s.savedCount += 1;
       s.minus += Number(v.attendance_deduction) + Number(v.other_deduction);
       s.plus += Number(v.incentive) + Number(v.bonus);
       return s;
     },
-    { base: 0, net: 0, calc: 0, paid: 0, paidCount: 0, savedCount: 0, minus: 0, plus: 0 },
+    { base: 0, net: 0, paid: 0, paidCount: 0, savedCount: 0, minus: 0, plus: 0 },
   );
   const remaining = Math.max(0, totals.net - totals.paid);
 
   const generate = async () => {
     const toSave = payable
       .filter((r) => r.record?.status !== 'paid')
-      .map((r) => (hasProcessed(r.record) ? { ...r.computed, paid_amount: Number(r.record.paid_amount) } : r.computed));
+      .map((r) => ({ ...r.computed, paid_amount: actualPay(r.record) })); // keeps any salary paid already typed in
     if (!toSave.length) return toast('Everyone is already paid for this month');
     setBusy('calc');
     const { error: err } = await supabase.from('payroll_records').upsert(toSave, { onConflict: 'employee_id,month' });
@@ -159,7 +156,9 @@ export default function Payroll({ month, currency, toast, settings }) {
   const markPaid = async (list) => {
     const rowsToPay = list.filter((r) => r.record?.status !== 'paid');
     if (!rowsToPay.length) return;
-    const total = rowsToPay.reduce((s, r) => s + actualPay(r.shown), 0);
+    // "Pay" with no salary paid typed in records the calculated net pay as the amount paid
+    const amountFor = (r) => actualPay(r.shown) || Number(r.shown.net_pay) || 0;
+    const total = rowsToPay.reduce((s, r) => s + amountFor(r), 0);
     const ok = await confirm({
       title: rowsToPay.length > 1 ? `Pay ${rowsToPay.length} employees?` : `Pay ${rowsToPay[0].person.full_name}?`,
       message: `${money(total, currency)} will be recorded as released on ${format(monthEnd, 'dd MMM yyyy')}, the last day of ${format(month, 'MMMM')}. It counts in ${format(month, 'MMMM')}'s expenses.`,
@@ -169,7 +168,7 @@ export default function Payroll({ month, currency, toast, settings }) {
     setBusy('pay');
     const payload = rowsToPay.map((r) => {
       const { id, created_at, updated_at, ...base } = r.record || r.computed;
-      return { ...base, status: 'paid', paid_on: ymd(monthEnd), net_pay: calcNet(base) };
+      return { ...base, status: 'paid', paid_on: ymd(monthEnd), net_pay: calcNet(base), paid_amount: amountFor(r) };
     });
     const { error: err } = await supabase.from('payroll_records').upsert(payload, { onConflict: 'employee_id,month' });
     setBusy(false);
@@ -178,8 +177,25 @@ export default function Payroll({ month, currency, toast, settings }) {
     load();
   };
 
+  // Save the salary actually paid for one employee (typed in the table)
+  const savePaidAmount = async (r, value) => {
+    const amount = Math.max(0, Math.round(Number(value) || 0));
+    if (amount === actualPay(r.shown)) return true;
+    const { id, created_at, updated_at, ...base } = r.record || r.computed;
+    const { error: err } = await supabase
+      .from('payroll_records')
+      .upsert({ ...base, net_pay: calcNet(base), paid_amount: amount }, { onConflict: 'employee_id,month' });
+    if (err) {
+      toast(cleanDbMessage(err), 'error');
+      return false;
+    }
+    toast(`Salary paid to ${r.person.full_name}: ${money(amount, currency)}`);
+    load();
+    return true;
+  };
+
   const exportCsv = () => {
-    const header = ['Employee', 'Code', 'Base salary', 'Working days', 'Present', 'Paid leave', 'Unpaid days', 'Attendance deduction', 'Points', 'Tier', 'Incentive', 'Bonus', 'Other deduction', 'Calculated net pay', 'Salary processed', 'Status', 'Paid on'];
+    const header = ['Employee', 'Code', 'Base salary', 'Working days', 'Present', 'Paid leave', 'Unpaid days', 'Attendance deduction', 'Points', 'Tier', 'Incentive', 'Bonus', 'Other deduction', 'Net pay (calculated)', 'Salary paid', 'Status', 'Paid on'];
     const lines = payable.map((r) => {
       const s = r.shown;
       return [r.person.full_name, r.person.employee_code || '', s.base_salary, s.working_days, s.present_days, s.paid_leave_days, s.unpaid_days, s.attendance_deduction, s.points, s.tier, s.incentive, s.bonus, s.other_deduction, s.net_pay, actualPay(s), r.record?.status || 'not saved', r.record?.paid_on || '']
@@ -220,12 +236,11 @@ export default function Payroll({ month, currency, toast, settings }) {
             <div className="hero-value">{money(totals.net, currency)}</div>
             <div className="muted small" style={{ marginTop: 4 }}>
               {payable.length} employee{payable.length === 1 ? '' : 's'} · base {money(totals.base, currency)}
-              {Math.round(totals.calc) !== Math.round(totals.net) ? ` · calculated ${money(totals.calc, currency)}` : ''}
             </div>
           </div>
           <div className="payroll-split">
             <div>
-              <div className="muted xs">Paid</div>
+              <div className="muted xs">Salary paid</div>
               <div className="strong tabular" style={{ color: '#a3d64a' }}>{money(totals.paid, currency)}</div>
             </div>
             <div>
@@ -270,7 +285,7 @@ export default function Payroll({ month, currency, toast, settings }) {
 
       <Card
         title="Employees"
-        subtitle="Tap a row to review the payslip, adjust bonus or deductions, or reopen it"
+        subtitle="Type the salary you actually paid in “Salary paid” — that amount is what Finance counts. Tap a row for the full payslip."
         pad={false}
         actions={
           <>
@@ -297,6 +312,7 @@ export default function Payroll({ month, currency, toast, settings }) {
                   <th className="num">Salary</th>
                   <th className="num">Adjustments</th>
                   <th className="num">Net pay</th>
+                  <th className="num">Salary paid</th>
                   <th style={{ textAlign: 'right' }}>Status</th>
                 </tr>
               </thead>
@@ -338,13 +354,9 @@ export default function Payroll({ month, currency, toast, settings }) {
                           </div>
                         )}
                       </td>
-                      <td data-label="Net pay" className="num strong">
-                        {money(actualPay(s), currency)}
-                        {hasProcessed(s) && Number(s.paid_amount) !== Number(s.net_pay) && (
-                          <div className="xs muted" style={{ fontWeight: 400 }} title="Salary processed was entered manually">
-                            Manual · calc {money(s.net_pay, currency)}
-                          </div>
-                        )}
+                      <td data-label="Net pay" className="num">{money(s.net_pay, currency)}</td>
+                      <td data-label="Salary paid" className="num" onClick={(e) => e.stopPropagation()}>
+                        <PaidAmountInput key={`${r.person.id}-${actualPay(s)}`} value={actualPay(s)} name={r.person.full_name} onSave={(v) => savePaidAmount(r, v)} />
                       </td>
                       <td data-label="Status" style={{ textAlign: 'right' }} onClick={(e) => !paid && e.stopPropagation()}>
                         {paid ? (
@@ -365,7 +377,8 @@ export default function Payroll({ month, currency, toast, settings }) {
                   <td data-label="Adjustments" className="num">
                     <span className="text-red">−{money(totals.minus, currency)}</span> <span className="text-green">+{money(totals.plus, currency)}</span>
                   </td>
-                  <td data-label="Net pay" className="num strong">{money(totals.net, currency)}</td>
+                  <td data-label="Net pay" className="num">{money(totals.net, currency)}</td>
+                  <td data-label="Salary paid" className="num strong text-green">{money(totals.paid, currency)}</td>
                   <td data-label="" />
                 </tr>
               </tfoot>
@@ -410,13 +423,13 @@ function PayslipModal({ row, currency, onClose, onSaved }) {
     setError(null);
     const base = row.record || row.computed;
     // salaries are released on the last day of their month
-    setF({ ...base, paid_amount: hasProcessed(base) ? base.paid_amount : '', paid_on: base.paid_on || ymd(endOfMonth(parseISO(base.month))) });
+    setF({ ...base, paid_amount: actualPay(base), paid_on: base.paid_on || ymd(endOfMonth(parseISO(base.month))) });
   }, [row]);
 
   if (!row || !f) return null;
   const locked = row.record?.status === 'paid';
-  const manual = hasProcessed(f);
-  const diff = manual ? Math.round(Number(f.paid_amount) - calcNet(f)) : 0;
+  const paidAmt = actualPay(f);
+  const diff = paidAmt > 0 ? Math.round(paidAmt - calcNet(f)) : 0;
   const set = (p) =>
     setF((x) => {
       const n = { ...x, ...p };
@@ -438,19 +451,13 @@ function PayslipModal({ row, currency, onClose, onSaved }) {
       other_deduction: Number(f.other_deduction) || 0,
       net_pay: calcNet(f),
     };
-    // Salary processed: only sent when entered (or when clearing one saved earlier)
-    if (f.paid_amount !== '' && f.paid_amount != null) {
-      const v = Number(f.paid_amount);
-      if (!Number.isFinite(v) || v < 0) {
-        setSaving(null);
-        return setError('Salary processed must be 0 or more.');
-      }
-      payload.paid_amount = v;
-    } else if (hasProcessed(row.record)) {
-      payload.paid_amount = null;
-    } else {
-      delete payload.paid_amount;
+    // Salary paid: what was actually paid (0 by default). "Mark as paid" with 0 records the net pay.
+    const v = Number(f.paid_amount) || 0;
+    if (v < 0) {
+      setSaving(null);
+      return setError('Salary paid must be 0 or more.');
     }
+    payload.paid_amount = status === 'paid' && v === 0 ? calcNet(f) : v;
     const { error: err } = await supabase.from('payroll_records').upsert(payload, { onConflict: 'employee_id,month' });
     setSaving(null);
     if (err) return setError(cleanDbMessage(err));
@@ -520,24 +527,20 @@ function PayslipModal({ row, currency, onClose, onSaved }) {
               <input className="input" type="date" value={f.paid_on || ''} onChange={(e) => set({ paid_on: e.target.value })} />
             </Field>
           )}
-          <Field
-            label="Salary processed"
-            hint={manual ? `Overrides the calculated ${money(calcNet(f), currency)}` : 'Leave empty to pay the calculated net pay'}
-            className="span-2"
-          >
+          <Field label="Salary paid" hint="The amount you actually paid — this is what Finance counts as the salary expense" className="span-2">
             <div className="row" style={{ gap: 8 }}>
               <input
                 className="input"
                 type="number"
                 min={0}
                 inputMode="numeric"
-                placeholder={String(calcNet(f))}
-                value={f.paid_amount ?? ''}
+                value={f.paid_amount}
                 disabled={locked}
+                onFocus={(e) => e.target.select()}
                 onChange={(e) => set({ paid_amount: e.target.value })}
               />
-              {manual && !locked && (
-                <Button size="sm" onClick={() => set({ paid_amount: '' })}>Use calculated</Button>
+              {!locked && paidAmt !== calcNet(f) && (
+                <Button size="sm" onClick={() => set({ paid_amount: calcNet(f) })}>Fill net pay</Button>
               )}
             </div>
           </Field>
@@ -548,21 +551,52 @@ function PayslipModal({ row, currency, onClose, onSaved }) {
 
         <div className="row-between" style={{ padding: '12px 16px', borderRadius: 'var(--r-md)', background: 'var(--brand-surface)', color: '#fff' }}>
           <div>
-            <div className="small" style={{ opacity: 0.7 }}>
-              {locked ? `Paid on ${f.paid_on}` : manual ? 'Salary processed' : 'Net pay'}
+            <div className="small" style={{ opacity: 0.7 }}>{locked ? `Salary paid · ${f.paid_on}` : 'Salary paid'}</div>
+            <div className="xs" style={{ opacity: 0.7, marginTop: 2 }}>
+              Net pay (calculated) {money(calcNet(f), currency)}
+              {paidAmt > 0 && diff !== 0 ? ` · ${diff > 0 ? '+' : '−'}${money(Math.abs(diff), currency)}` : ''}
             </div>
-            {manual && (
-              <div className="xs" style={{ opacity: 0.7, marginTop: 2 }}>
-                Calculated {money(calcNet(f), currency)}
-                {diff !== 0 ? ` · ${diff > 0 ? '+' : '−'}${money(Math.abs(diff), currency)}` : ''}
-              </div>
-            )}
           </div>
-          <span style={{ fontSize: 22, fontWeight: 700 }} className="tabular">{money(manual ? Number(f.paid_amount) : calcNet(f), currency)}</span>
+          <span style={{ fontSize: 22, fontWeight: 700 }} className="tabular">{money(paidAmt, currency)}</span>
         </div>
         {error && <Alert>{error}</Alert>}
       </div>
     </Modal>
+  );
+}
+
+/** Inline "Salary paid" box in the payroll table. Saves on Enter or when you leave the box. */
+function PaidAmountInput({ value, name, onSave }) {
+  const [v, setV] = useState(String(value || 0));
+  const [saving, setSaving] = useState(false);
+  const commit = async () => {
+    const n = Math.max(0, Math.round(Number(v) || 0));
+    if (n === (Number(value) || 0)) return setV(String(n));
+    setSaving(true);
+    const ok = await onSave(n);
+    setSaving(false);
+    if (!ok) setV(String(value || 0));
+  };
+  return (
+    <input
+      className={`input paid-input ${Number(value) > 0 ? 'has-value' : ''}`}
+      type="number"
+      min={0}
+      inputMode="numeric"
+      value={v}
+      disabled={saving}
+      aria-label={`Salary paid to ${name}`}
+      onFocus={(e) => e.target.select()}
+      onChange={(e) => setV(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') e.currentTarget.blur();
+        if (e.key === 'Escape') {
+          setV(String(value || 0));
+          e.currentTarget.blur();
+        }
+      }}
+    />
   );
 }
 

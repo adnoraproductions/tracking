@@ -18,21 +18,14 @@ export default function Expenses({ month, currency, toast, setTab }) {
 
   const load = async () => {
     setLoading(true);
-    const [e, p, base] = await Promise.all([
+    const [e, p] = await Promise.all([
       supabase.from('fin_expenses').select('*').gte('expense_date', startStr).lte('expense_date', endStr).order('expense_date', { ascending: false }),
       supabase.from('payroll_records').select('*, profiles(full_name, designation)').eq('month', startStr),
-      supabase.from('employee_salaries').select('employee_id, monthly_salary, profiles(full_name, designation, role, status)'),
     ]);
     setError(e.error ? friendlyError(e.error) : p.error ? friendlyError(p.error) : null);
     setRows(e.data || []);
-    // Payroll records where calculated; otherwise each active employee's monthly salary as "expected"
-    // net_pay here is the actual salary: the processed amount if entered, else the calculation
-    const calculated = (p.data || []).map((x) => ({ ...x, net_pay: actualPay(x) }));
-    const have = new Set(calculated.map((x) => x.employee_id));
-    const expected = (base.data || [])
-      .filter((x) => !have.has(x.employee_id) && Number(x.monthly_salary) > 0 && x.profiles && x.profiles.role !== 'admin' && x.profiles.status !== 'inactive')
-      .map((x) => ({ id: `exp-${x.employee_id}`, employee_id: x.employee_id, net_pay: x.monthly_salary, status: 'expected', paid_on: null, profiles: x.profiles }));
-    setSalaries([...calculated, ...expected]);
+    // Salaries count only what was actually paid, as typed in Payroll ("Salary paid")
+    setSalaries((p.data || []).filter((x) => actualPay(x) > 0).map((x) => ({ ...x, net_pay: actualPay(x) })));
     setLoading(false);
   };
 
@@ -41,10 +34,7 @@ export default function Expenses({ month, currency, toast, setTab }) {
   }, [startStr]);
 
   const running = rows.reduce((s, r) => s + Number(r.amount), 0);
-  const salaryPaid = salaries.filter((x) => x.status === 'paid').reduce((s, x) => s + Number(x.net_pay), 0);
-  const salaryDue = salaries.filter((x) => x.status === 'draft').reduce((s, x) => s + Number(x.net_pay), 0);
-  const salaryExpected = salaries.filter((x) => x.status === 'expected').reduce((s, x) => s + Number(x.net_pay), 0);
-  const salaryTotal = salaryPaid + salaryDue + salaryExpected;
+  const salaryTotal = salaries.reduce((s, x) => s + Number(x.net_pay), 0);
   const total = running + salaryTotal;
   const pct = (v) => (total > 0 ? `${(v / total) * 100}%` : '0%');
 
@@ -107,31 +97,17 @@ export default function Expenses({ month, currency, toast, setTab }) {
         </div>
         <div className="split-bar" style={{ marginTop: 18 }}>
           <span style={{ width: pct(running), background: '#a78bfa' }} />
-          <span style={{ width: pct(salaryPaid), background: 'var(--brand-lime)' }} />
-          <span style={{ width: pct(salaryDue), background: 'rgba(124,181,24,0.55)' }} />
-          <span style={{ width: pct(salaryExpected), background: 'rgba(255,255,255,0.35)' }} />
+          <span style={{ width: pct(salaryTotal), background: 'var(--brand-lime)' }} />
         </div>
         <div className="row wrap small" style={{ marginTop: 12, gap: 18 }}>
           <span><span className="legend-dot" style={{ background: '#a78bfa' }} />Running costs <strong className="tabular">{money(running, currency)}</strong></span>
-          <span><span className="legend-dot" style={{ background: 'var(--brand-lime)' }} />Salaries paid <strong className="tabular">{money(salaryPaid, currency)}</strong></span>
-          {salaryDue > 0 && (
-            <span><span className="legend-dot" style={{ background: 'rgba(124,181,24,0.55)' }} />Salaries to pay <strong className="tabular">{money(salaryDue, currency)}</strong></span>
-          )}
-          {salaryExpected > 0 && (
-            <span><span className="legend-dot" style={{ background: 'rgba(255,255,255,0.35)' }} />Salaries expected <strong className="tabular">{money(salaryExpected, currency)}</strong></span>
-          )}
+          <span><span className="legend-dot" style={{ background: 'var(--brand-lime)' }} />Salaries paid <strong className="tabular">{money(salaryTotal, currency)}</strong></span>
         </div>
       </div>
 
-      {salaryExpected > 0 && !loading && (
-        <Alert tone="blue" icon={Info}>
-          “Expected” salaries are full monthly salaries. After you calculate payroll they are replaced with the actual amounts (after leave and attendance deductions).{' '}
-          {setTab && <button type="button" className="link-btn" onClick={() => setTab('payroll')}>Open payroll</button>}
-        </Alert>
-      )}
       {salaries.length === 0 && !loading && (
         <Alert tone="blue" icon={Info}>
-          Set monthly salaries in Payroll and they will appear here as part of your spending.{' '}
+          No salary paid recorded for this month yet. Enter each employee's “Salary paid” in Payroll and it is counted here.{' '}
           {setTab && <button type="button" className="link-btn" onClick={() => setTab('payroll')}>Open payroll</button>}
         </Alert>
       )}
@@ -155,7 +131,7 @@ export default function Expenses({ month, currency, toast, setTab }) {
           {loading ? (
             <Loading />
           ) : items.length === 0 ? (
-            <EmptyState icon={Receipt} title="Nothing here yet" text={filter === 'salary' ? 'Calculate payroll to see salaries.' : 'Add rent, software, equipment and other costs.'} />
+            <EmptyState icon={Receipt} title="Nothing here yet" text={filter === 'salary' ? 'Enter salary paid in Payroll to see salaries here.' : 'Add rent, software, equipment and other costs.'} />
           ) : (
             <div className="list">
               {items.map((i) =>
@@ -183,10 +159,10 @@ export default function Expenses({ month, currency, toast, setTab }) {
                     <div className="list-main">
                       <div className="row wrap" style={{ gap: 8 }}>
                         <span className="list-title">{i.row.profiles?.full_name || 'Employee'}</span>
-                        <Badge tone={i.row.status === 'paid' ? 'green' : i.row.status === 'draft' ? 'amber' : 'gray'}>{i.row.status === 'paid' ? 'Paid' : i.row.status === 'draft' ? 'To pay' : 'Expected'}</Badge>
+                        <Badge tone="green">Paid</Badge>
                       </div>
                       <div className="list-sub">
-                        {i.row.status === 'paid' && i.row.paid_on ? format(parseISO(i.row.paid_on), 'dd MMM') : format(month, 'MMMM')} · Salary
+                        {format(parseISO(i.date), 'dd MMM')} · Salary
                         {i.row.profiles?.designation ? ` · ${i.row.profiles.designation}` : ''}
                       </div>
                     </div>

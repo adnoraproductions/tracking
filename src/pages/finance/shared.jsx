@@ -8,6 +8,10 @@ import { Button, Field, Alert, Modal, Badge, useConfirm } from '../../components
 export const PAYMENT_METHODS = ['UPI', 'Bank transfer', 'Cash', 'Cheque', 'Card', 'Other'];
 export const EXPENSE_CATEGORIES = ['Rent', 'Software & subscriptions', 'Equipment', 'Utilities & internet', 'Marketing', 'Travel', 'Food & refreshments', 'Freelancers', 'Taxes & fees', 'Miscellaneous'];
 
+/** Salary actually paid to an employee for a month, as typed in Payroll ("Salary paid"). 0 until entered.
+ *  This — not the calculated net pay — is what Finance counts as the salary expense. */
+export const actualPay = (r) => Number(r?.paid_amount) || 0;
+
 /** Load every client + invoice (with payments) — finance volumes are small. */
 export async function loadLedger() {
   const [c, i, p] = await Promise.all([
@@ -36,10 +40,6 @@ export async function loadLedger() {
  * A bill belongs to the month it is for: its retainer month if set, otherwise its bill date.
  * A payment counts in the month the money was received.
  */
-/** Actual salary for a payroll record: the manually entered processed amount if set, otherwise the calculated net pay. */
-export const hasProcessed = (r) => r != null && r.paid_amount !== null && r.paid_amount !== undefined && r.paid_amount !== '';
-export const actualPay = (r) => (hasProcessed(r) ? Number(r.paid_amount) : Number(r?.net_pay || 0));
-
 export const billMonthKey = (inv) => String(inv.period_month || inv.issue_date || '').slice(0, 7);
 export const monthKey = (d) => format(d, 'yyyy-MM');
 

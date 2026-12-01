@@ -2896,3 +2896,20 @@
   background: var(--surface-2);
   color: var(--text-2);
 }
+
+/* Payroll: inline "Salary paid" box */
+.paid-input {
+  width: 120px;
+  height: 36px;
+  margin-left: auto;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.paid-input.has-value {
+  border-color: var(--brand-lime, #7cb518);
+  background: rgba(124, 181, 24, 0.08);
+}
+@media (max-width: 720px) {
+  .paid-input { width: 140px; }
+}
