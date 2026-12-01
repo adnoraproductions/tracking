@@ -297,7 +297,13 @@ export function TaskRow({ task, cat, points, onEdit, onDelete, onSubmit, showEmp
   );
 }
 
+const OTHER_CLIENT = '__other__';
+
 function TaskModal({ task, categories, onClose, onSaved }) {
+  const [clients, setClients] = useState([]);
+  useEffect(() => {
+    supabase.rpc('client_directory').then(({ data, error }) => !error && setClients(data || []));
+  }, []);
   const isNew = task && !task.id;
   const [form, setForm] = useState({});
   const [saving, setSaving] = useState(null);
@@ -311,6 +317,7 @@ function TaskModal({ task, categories, onClose, onSaved }) {
       category_id: task.category_id || categories[0]?.id || '',
       title: task.title || '',
       client_name: task.client_name || '',
+      client_choice: task.client_id || (task.client_name ? OTHER_CLIENT : ''),
       quantity: task.quantity || 1,
       link: task.link || '',
       notes: task.notes || '',
@@ -330,7 +337,11 @@ function TaskModal({ task, categories, onClose, onSaved }) {
       task_date: form.task_date,
       category_id: form.category_id,
       title: form.title.trim(),
-      client_name: form.client_name.trim() || null,
+      client_id: form.client_choice && form.client_choice !== OTHER_CLIENT ? form.client_choice : null,
+      client_name:
+        form.client_choice && form.client_choice !== OTHER_CLIENT
+          ? clients.find((c) => c.id === form.client_choice)?.name || form.client_name || null
+          : form.client_name.trim() || null,
       quantity: Math.max(1, Math.min(100, Number(form.quantity) || 1)),
       link: form.link.trim() || null,
       notes: form.notes.trim() || null,
@@ -370,9 +381,20 @@ function TaskModal({ task, categories, onClose, onSaved }) {
           <Field label="What did you do?" className="span-2">
             <input className="input" value={form.title || ''} onChange={(e) => set({ title: e.target.value })} placeholder="e.g. Diwali offer poster" autoFocus />
           </Field>
-          <Field label="Client / project">
-            <input className="input" value={form.client_name || ''} onChange={(e) => set({ client_name: e.target.value })} placeholder="Optional" />
+          <Field label="Client" hint={cat?.creative_kind ? 'Pick the client so the social team can post it' : undefined}>
+            <select className="select" value={form.client_choice || ''} onChange={(e) => set({ client_choice: e.target.value })}>
+              <option value="">— No client —</option>
+              {clients.map((c) => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+              <option value={OTHER_CLIENT}>Other / not listed…</option>
+            </select>
           </Field>
+          {form.client_choice === OTHER_CLIENT && (
+            <Field label="Client or project name">
+              <input className="input" value={form.client_name || ''} onChange={(e) => set({ client_name: e.target.value })} placeholder="Type the name" />
+            </Field>
+          )}
           <Field label="Date">
             <input className="input" type="date" value={form.task_date || ''} max={ymd(new Date())} onChange={(e) => set({ task_date: e.target.value })} />
           </Field>

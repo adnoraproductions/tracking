@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { format, parseISO, startOfMonth, endOfMonth } from 'date-fns';
 import {
   Megaphone, LayoutDashboard, PencilLine, Settings2, Minus, Plus, Search, Package, Send, Layers, Sparkles, Archive, Trash2, ExternalLink, Lock, ChevronRight,
+  ClipboardList,
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { supabase } from '../../lib/supabase/client';
@@ -11,6 +12,7 @@ import { ymd } from '../../lib/format';
 import {
   PageHeader, Card, Stat, Button, Badge, Segmented, EmptyState, Alert, Loading, Modal, Field, MonthPicker, Avatar, Progress, useToast, useConfirm,
 } from '../../components/ui';
+import TaskPicker from './TaskPicker';
 
 export default function Social() {
   const { isAdmin } = useAuth();
@@ -118,7 +120,11 @@ export default function Social() {
           toast={toast}
         />
       ) : (
-        <SocialSettings types={data.types} toast={toast} reload={load} />
+        <div className="stack">
+          <CreativePrices types={data.types.filter((t) => t.is_active)} toast={toast} />
+          <PostableCategories toast={toast} />
+          <SocialSettings types={data.types} toast={toast} reload={load} />
+        </div>
       )}
     </div>
   );
@@ -251,6 +257,7 @@ function UpdatePostings({ report, data, setData, month, clientId, setClientId, t
   const [detail, setDetail] = useState(null);
   const [busy, setBusy] = useState(null);
   const [otherFor, setOtherFor] = useState(null); // { type, stage } — "what did you create?" prompt
+  const [pickFor, setPickFor] = useState(null); // content type → task picker
 
   const list = report.clients.filter((c) => !q || c.client.name.toLowerCase().includes(q.toLowerCase()));
   const current = report.clients.find((c) => c.client.id === clientId) || report.clients[0] || null;
@@ -286,6 +293,21 @@ function UpdatePostings({ report, data, setData, month, clientId, setClientId, t
   const subtract = async (typeId, stage) => {
     const latest = clientLogs.find((l) => l.type_id === typeId && l.stage === stage);
     if (!latest) return;
+    if (latest.task_id) {
+      const ok = await confirm({
+        title: 'Remove this posted task?',
+        message: `"${latest.task_title || 'Task'}"${latest.made_by_name ? ` by ${latest.made_by_name}` : ''} will be removed from posted and go back to the task list.`,
+        confirmLabel: 'Remove',
+        danger: true,
+      });
+      if (!ok) return;
+      setBusy(`${typeId}-${stage}`);
+      const { error } = await supabase.from('social_logs').delete().eq('id', latest.id);
+      setBusy(null);
+      if (error) return toast(cleanDbMessage(error), 'error');
+      setData((d) => ({ ...d, logs: d.logs.filter((l) => l.id !== latest.id) }));
+      return;
+    }
     setBusy(`${typeId}-${stage}`);
     const res =
       latest.quantity > 1
@@ -404,7 +426,7 @@ function UpdatePostings({ report, data, setData, month, clientId, setClientId, t
                     value={r.posted}
                     busy={busy === `${r.type.id}-posted`}
                     onMinus={() => subtract(r.type.id, 'posted')}
-                    onPlus={() => (r.type.kind === 'other' ? setOtherFor({ type: r.type, stage: 'posted' }) : add(r.type.id, 'posted'))}
+                    onPlus={() => (r.type.kind === 'other' ? setOtherFor({ type: r.type, stage: 'posted' }) : setPickFor(r.type))}
                   />
                   <Stepper
                     label="Created"
@@ -434,10 +456,13 @@ function UpdatePostings({ report, data, setData, month, clientId, setClientId, t
                   <div className="list-main">
                     <div className="list-title">
                       {l.stage === 'posted' ? 'Posted' : 'Created'} {l.quantity > 1 ? `${l.quantity} × ` : ''}
-                      {isOther(data.types, l.type_id) && l.note ? l.note : typeName(data.types, l.type_id)}
+                      {l.task_title ? l.task_title : isOther(data.types, l.type_id) && l.note ? l.note : typeName(data.types, l.type_id)}
+                      {l.task_id && <Badge tone="green"><ClipboardList size={11} /> Task</Badge>}
                     </div>
                     <div className="list-sub">
                       {format(parseISO(l.log_date), 'EEE, dd MMM')}
+                      {l.task_title ? ` · ${typeName(data.types, l.type_id)}` : ''}
+                      {l.made_by_name ? ` · made by ${l.made_by_name}` : ''}
                       {isOther(data.types, l.type_id) && l.note ? ` · ${typeName(data.types, l.type_id)}` : ''}
                       {l.platform ? ` · ${l.platform}` : ''}
                       {l.profiles?.full_name ? ` · ${l.profiles.full_name}` : ''}
@@ -460,6 +485,24 @@ function UpdatePostings({ report, data, setData, month, clientId, setClientId, t
           )}
         </Card>
       </div>
+
+      <TaskPicker
+        target={pickFor}
+        client={current.client}
+        types={data.types.filter((t) => t.is_active)}
+        pageMonth={month}
+        defaultDate={defaultDate}
+        onClose={() => setPickFor(null)}
+        onPosted={(rows) => {
+          setData((d) => ({ ...d, logs: [...rows, ...d.logs] }));
+          setPickFor(null);
+          toast(rows.length > 1 ? `${rows.length} tasks posted` : 'Task posted');
+        }}
+        onPostWithoutTask={async (typeId) => {
+          setPickFor(null);
+          await add(typeId, 'posted');
+        }}
+      />
 
       <OtherModal
         target={otherFor}
@@ -830,5 +873,154 @@ function OtherModal({ target, clientName, month, defaultDate, onClose, onSave })
       </div>
       {err && <div style={{ marginTop: 10 }}><Alert>{err}</Alert></div>}
     </Modal>
+  );
+}
+
+/* ---------------- Admin: creative prices per client ---------------- */
+
+function CreativePrices({ types, toast }) {
+  const [clients, setClients] = useState([]);
+  const [rates, setRates] = useState({}); // `${client}|${type}` → value (string)
+  const [orig, setOrig] = useState({});
+  const [q, setQ] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    (async () => {
+      const [c, r] = await Promise.all([
+        supabase.from('fin_clients').select('id, name, client_type, is_active').order('name'),
+        supabase.from('social_client_rates').select('*'),
+      ]);
+      if (r.error) setError(friendlyError(r.error));
+      const map = Object.fromEntries((r.data || []).map((x) => [`${x.client_id}|${x.type_id}`, String(Number(x.rate))]));
+      setClients((c.data || []).filter((x) => x.is_active));
+      setRates(map);
+      setOrig(map);
+      setLoading(false);
+    })();
+  }, []);
+
+  const key = (c, t) => `${c}|${t}`;
+  const changed = Object.keys({ ...rates, ...orig }).filter((k) => (rates[k] || '') !== (orig[k] || ''));
+
+  const save = async () => {
+    setSaving(true);
+    const rows = changed.map((k) => {
+      const [client_id, type_id] = k.split('|');
+      return { client_id, type_id, rate: Math.max(0, Number(rates[k]) || 0), updated_at: new Date().toISOString() };
+    });
+    const { error: err } = await supabase.from('social_client_rates').upsert(rows, { onConflict: 'client_id,type_id' });
+    setSaving(false);
+    if (err) return toast(cleanDbMessage(err), 'error');
+    setOrig({ ...rates });
+    toast('Prices saved. New posts use these prices — use "Re-price month" on Team Revenue to update earlier posts.');
+  };
+
+  const list = clients.filter((c) => !q || c.name.toLowerCase().includes(q.toLowerCase()));
+
+  return (
+    <Card
+      title="Creative prices per client"
+      subtitle="What each client pays for one creative. Posted tasks are billed to the employee who made them at these prices. Only admins see this."
+      pad={false}
+      actions={
+        <Button size="sm" variant="primary" loading={saving} disabled={!changed.length} onClick={save}>
+          {changed.length ? `Save ${changed.length} change${changed.length > 1 ? 's' : ''}` : 'Saved'}
+        </Button>
+      }
+    >
+      {error && <div style={{ padding: 12 }}><Alert>{error}</Alert></div>}
+      <div style={{ padding: '12px 20px', borderBottom: '1px solid var(--border)' }}>
+        <label className="search-box" style={{ maxWidth: 280 }}>
+          <Search size={16} />
+          <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find client" aria-label="Find client" />
+        </label>
+      </div>
+      {loading ? (
+        <Loading />
+      ) : list.length === 0 ? (
+        <EmptyState title="No clients" text="Add clients in Finance → Clients." />
+      ) : (
+        <div className="table-wrap">
+          <table className="table responsive">
+            <thead>
+              <tr>
+                <th>Client</th>
+                {types.map((t) => (
+                  <th key={t.id} className="num">{t.name}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {list.map((c) => (
+                <tr key={c.id}>
+                  <td data-label="">
+                    <div style={{ textAlign: 'left' }}>
+                      <div className="strong">{c.name}</div>
+                      <div className="xs muted">{c.client_type === 'one_time' ? 'One-time' : 'Retainer'}</div>
+                    </div>
+                  </td>
+                  {types.map((t) => (
+                    <td key={t.id} data-label={t.name} className="num">
+                      <span className="price-input">
+                        <span>₹</span>
+                        <input
+                          type="number"
+                          min={0}
+                          inputMode="decimal"
+                          placeholder="0"
+                          value={rates[key(c.id, t.id)] ?? ''}
+                          onChange={(e) => setRates((r) => ({ ...r, [key(c.id, t.id)]: e.target.value }))}
+                          aria-label={`${c.name} ${t.name} price`}
+                        />
+                      </span>
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+/* ---------------- Admin: which task categories can be posted ---------------- */
+
+function PostableCategories({ toast }) {
+  const [cats, setCats] = useState([]);
+
+  useEffect(() => {
+    supabase.from('task_categories').select('id, name, creative_kind, is_active').order('sort_order').then(({ data }) => setCats(data || []));
+  }, []);
+
+  const setKind = async (cat, kind) => {
+    const { error } = await supabase.from('task_categories').update({ creative_kind: kind || null }).eq('id', cat.id);
+    if (error) return toast(cleanDbMessage(error), 'error');
+    setCats((list) => list.map((c) => (c.id === cat.id ? { ...c, creative_kind: kind || null } : c)));
+    toast('Saved');
+  };
+
+  return (
+    <Card title="Which tasks can be posted" subtitle="Task categories that appear in the social media manager's task list, as design or video." pad={false}>
+      <div className="list">
+        {cats.map((c) => (
+          <div className="list-row" key={c.id}>
+            <div className="list-main">
+              <div className="list-title">{c.name}</div>
+              {!c.is_active && <div className="list-sub">Inactive category</div>}
+            </div>
+            <select className="select" style={{ width: 170 }} value={c.creative_kind || ''} onChange={(e) => setKind(c, e.target.value)} aria-label={`${c.name} posting type`}>
+              <option value="">Not posted</option>
+              <option value="design">Design</option>
+              <option value="video">Video</option>
+            </select>
+          </div>
+        ))}
+      </div>
+    </Card>
   );
 }

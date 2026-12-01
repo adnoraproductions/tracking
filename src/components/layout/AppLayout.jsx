@@ -16,6 +16,7 @@ import {
   LogOut,
   Grid2x2,
   Megaphone,
+  TrendingUp,
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { supabase } from '../../lib/supabase/client';
@@ -41,6 +42,7 @@ function buildNav(role, social) {
           { to: '/admin/attendance', label: 'Team Attendance', short: 'Attendance', icon: CalendarClock },
           { to: '/admin/employees', label: 'Employees', short: 'Employees', icon: Users },
           { to: '/admin/finance', label: 'Finance', short: 'Finance', icon: Wallet },
+          { to: '/admin/revenue', label: 'Team Revenue', short: 'Revenue', icon: TrendingUp },
           { to: '/admin/office', label: 'Office Settings', short: 'Office', icon: MapPin },
         ],
       },

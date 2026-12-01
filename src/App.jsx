@@ -23,6 +23,7 @@ const EmployeeManager = lazy(() => import('./pages/admin/EmployeeManager'));
 const OfficeSettings = lazy(() => import('./pages/admin/OfficeSettings'));
 const Finance = lazy(() => import('./pages/finance/Finance'));
 const Social = lazy(() => import('./pages/social/Social'));
+const TeamRevenue = lazy(() => import('./pages/admin/TeamRevenue'));
 
 import './pages/employee/Employee.css';
 import './pages/admin/Admin.css';
@@ -80,6 +81,7 @@ export default function App() {
                   <Route path="/admin/employees" element={<EmployeeManager />} />
                   <Route path="/admin/office" element={<OfficeSettings />} />
                   <Route path="/admin/finance" element={<Finance />} />
+                  <Route path="/admin/revenue" element={<TeamRevenue />} />
                 </Route>
               </Route>
             </Route>
