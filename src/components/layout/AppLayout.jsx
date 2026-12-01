@@ -15,18 +15,21 @@ import {
   MapPin,
   LogOut,
   Grid2x2,
+  Megaphone,
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { supabase } from '../../lib/supabase/client';
 import PageTransition from '../PageTransition';
 import { Avatar, Loading } from '../ui';
+import { canUseSocial } from '../../lib/social';
 
 const PROFILE = { to: '/employee/settings', label: 'Profile', short: 'Profile', icon: UserRound };
 const APPROVALS = { to: '/manage/approvals', label: 'Approvals', short: 'Approvals', icon: CheckCheck, badge: 'approvals' };
 const PERFORMANCE = { to: '/manage/performance', label: 'Performance', short: 'Performance', icon: Trophy };
+const SOCIAL = { to: '/social', label: 'Social Media', short: 'Social', icon: Megaphone };
 
 /** Navigation per role. Admins don't clock in, take leave or log tasks, so they get no "My work" section. */
-function buildNav(role) {
+function buildNav(role, social) {
   if (role === 'admin') {
     return [
       {
@@ -39,7 +42,7 @@ function buildNav(role) {
           { to: '/admin/office', label: 'Office Settings', short: 'Office', icon: MapPin },
         ],
       },
-      { label: 'Team', items: [APPROVALS, PERFORMANCE] },
+      { label: 'Team', items: [APPROVALS, PERFORMANCE, SOCIAL] },
       { label: 'Account', items: [PROFILE] },
     ];
   }
@@ -55,13 +58,15 @@ function buildNav(role) {
       ],
     },
   ];
-  if (role === 'manager') sections.push({ label: 'Team', items: [APPROVALS, PERFORMANCE] });
+  if (role === 'manager') sections.push({ label: 'Team', items: [APPROVALS, PERFORMANCE, SOCIAL] });
+  else if (social) sections.push({ label: 'Clients', items: [SOCIAL] });
   return sections;
 }
 
 /** The 4 destinations shown in the phone tab bar (the rest go under "More"). */
-function primaryTabs(role, all) {
+function primaryTabs(role, all, social) {
   const by = (to) => all.find((i) => i.to === to);
+  if (role === 'employee' && social) return [by('/employee'), by('/employee/tasks'), by('/social'), by('/employee/leaves')];
   if (role === 'admin') return [by('/admin'), by('/admin/attendance'), by('/manage/approvals'), by('/admin/finance')];
   if (role === 'manager') return [by('/employee'), by('/employee/tasks'), by('/employee/leaves'), by('/manage/approvals')];
   return [by('/employee'), by('/employee/tasks'), by('/employee/leaves'), by('/employee/attendance')];
@@ -73,12 +78,17 @@ export default function AppLayout() {
   const [moreOpen, setMoreOpen] = useState(false);
   const [pending, setPending] = useState(0);
   const isManager = role === 'manager' || role === 'admin';
+  const [social, setSocial] = useState(false);
 
-  const sections = useMemo(() => buildNav(role), [role]);
+  useEffect(() => {
+    if (role === 'employee') canUseSocial().then(setSocial);
+  }, [role]);
+
+  const sections = useMemo(() => buildNav(role, social), [role, social]);
   const all = sections.flatMap((s) => s.items);
 
   // Mobile tab bar: 4 primary destinations + "More"
-  const primary = primaryTabs(role, all);
+  const primary = primaryTabs(role, all, social);
   const rest = all.filter((i) => !primary.includes(i));
   const moreActive = rest.some((i) => (i.end ? location.pathname === i.to : location.pathname.startsWith(i.to)));
 

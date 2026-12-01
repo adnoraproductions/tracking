@@ -22,6 +22,7 @@ const AdminAttendance = lazy(() => import('./pages/admin/AdminAttendance'));
 const EmployeeManager = lazy(() => import('./pages/admin/EmployeeManager'));
 const OfficeSettings = lazy(() => import('./pages/admin/OfficeSettings'));
 const Finance = lazy(() => import('./pages/finance/Finance'));
+const Social = lazy(() => import('./pages/social/Social'));
 
 import './pages/employee/Employee.css';
 import './pages/admin/Admin.css';
@@ -55,6 +56,8 @@ export default function App() {
               <Route element={<AppLayout />}>
                 {/* Everyone */}
                 <Route path="/employee/settings" element={<EmployeeSettings />} />
+                {/* Social media tracker — the page itself checks access (admin, PM or social manager) */}
+                <Route path="/social" element={<Social />} />
 
                 {/* Employees + project managers (admins don't clock in, take leave or log tasks) */}
                 <Route element={<RoleGate roles={[USER_ROLES.EMPLOYEE, USER_ROLES.MANAGER]} />}>

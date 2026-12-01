@@ -2262,3 +2262,263 @@
     min-width: 0;
   }
 }
+
+/* ==========================================================================
+   Social media tracker
+   ========================================================================== */
+.soc-layout {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.soc-picker {
+  position: sticky;
+  top: 16px;
+}
+
+.soc-client-list {
+  max-height: 62vh;
+  overflow-y: auto;
+  padding: 6px;
+}
+
+.soc-client {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  color: var(--text);
+}
+
+.soc-client:hover {
+  background: var(--surface-2);
+}
+
+.soc-client.active {
+  background: var(--brand-50);
+}
+
+.soc-client-name {
+  flex: 1;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.soc-picker-mobile {
+  display: none;
+}
+
+.soc-rows {
+  display: flex;
+  flex-direction: column;
+}
+
+.soc-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 18px;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--border);
+}
+
+.soc-row:last-child {
+  border-bottom: 0;
+}
+
+.soc-row-head {
+  padding-top: 10px;
+  padding-bottom: 10px;
+  background: var(--surface-2);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.soc-row-head span:not(:first-child) {
+  width: 132px;
+  text-align: center;
+}
+
+.stepper {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.stepper-label {
+  display: none;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.stepper-ctl {
+  display: flex;
+  align-items: center;
+  width: 132px;
+  height: 44px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--surface);
+}
+
+.stepper-ctl button {
+  width: 44px;
+  height: 100%;
+  border: 0;
+  background: var(--surface-2);
+  color: var(--text-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.12s ease, transform 0.06s ease;
+}
+
+.stepper-ctl button:hover:not(:disabled) {
+  background: var(--surface-3);
+}
+
+.stepper-ctl button:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+.stepper-ctl button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.stepper-ctl button.plus {
+  background: var(--brand);
+  color: #fff;
+}
+
+.stepper-ctl button.plus:hover:not(:disabled) {
+  background: var(--brand-600);
+}
+
+.stepper.muted .stepper-ctl button.plus {
+  background: var(--ink);
+}
+
+.stepper-val {
+  flex: 1;
+  text-align: center;
+  font-size: 18px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.soc-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--faint);
+}
+
+.soc-dot.posted {
+  background: var(--brand);
+}
+
+.soc-dot.created {
+  background: var(--ink);
+}
+
+.soc-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  justify-content: flex-end;
+}
+
+@media (min-width: 761px) {
+  .soc-chips {
+    justify-content: flex-start;
+  }
+}
+
+.soc-chip {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.soc-chip.done {
+  background: var(--brand-50);
+  color: var(--brand-600);
+}
+
+.soc-chip.extra {
+  background: var(--amber-50);
+  color: #b54708;
+}
+
+.soc-types {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 16px;
+}
+
+.soc-type {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+@media (max-width: 900px) {
+  .soc-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .soc-picker {
+    display: none;
+  }
+
+  .soc-picker-mobile {
+    display: block;
+    height: 46px;
+    font-weight: 600;
+  }
+}
+
+@media (max-width: 560px) {
+  .soc-row {
+    grid-template-columns: 1fr 1fr;
+    gap: 10px 12px;
+    padding: 14px 16px;
+  }
+
+  .soc-row-info {
+    grid-column: 1 / -1;
+  }
+
+  .soc-row-head {
+    display: none;
+  }
+
+  .stepper-label {
+    display: block;
+  }
+
+  .stepper-ctl {
+    width: 100%;
+  }
+}
