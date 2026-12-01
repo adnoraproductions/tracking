@@ -36,6 +36,10 @@ export async function loadLedger() {
  * A bill belongs to the month it is for: its retainer month if set, otherwise its bill date.
  * A payment counts in the month the money was received.
  */
+/** Actual salary for a payroll record: the manually entered processed amount if set, otherwise the calculated net pay. */
+export const hasProcessed = (r) => r != null && r.paid_amount !== null && r.paid_amount !== undefined && r.paid_amount !== '';
+export const actualPay = (r) => (hasProcessed(r) ? Number(r.paid_amount) : Number(r?.net_pay || 0));
+
 export const billMonthKey = (inv) => String(inv.period_month || inv.issue_date || '').slice(0, 7);
 export const monthKey = (d) => format(d, 'yyyy-MM');
 

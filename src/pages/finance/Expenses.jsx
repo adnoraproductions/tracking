@@ -5,7 +5,7 @@ import { supabase } from '../../lib/supabase/client';
 import { friendlyError, cleanDbMessage } from '../../lib/hr';
 import { money, monthRange, ymd } from '../../lib/format';
 import { Card, Button, Badge, EmptyState, Alert, Loading, Modal, Field, Segmented, useConfirm } from '../../components/ui';
-import { EXPENSE_CATEGORIES, PAYMENT_METHODS } from './shared';
+import { EXPENSE_CATEGORIES, PAYMENT_METHODS, actualPay } from './shared';
 
 export default function Expenses({ month, currency, toast, setTab }) {
   const [rows, setRows] = useState([]);
@@ -20,13 +20,14 @@ export default function Expenses({ month, currency, toast, setTab }) {
     setLoading(true);
     const [e, p, base] = await Promise.all([
       supabase.from('fin_expenses').select('*').gte('expense_date', startStr).lte('expense_date', endStr).order('expense_date', { ascending: false }),
-      supabase.from('payroll_records').select('id, employee_id, net_pay, status, paid_on, profiles(full_name, designation)').eq('month', startStr),
+      supabase.from('payroll_records').select('*, profiles(full_name, designation)').eq('month', startStr),
       supabase.from('employee_salaries').select('employee_id, monthly_salary, profiles(full_name, designation, role, status)'),
     ]);
     setError(e.error ? friendlyError(e.error) : p.error ? friendlyError(p.error) : null);
     setRows(e.data || []);
     // Payroll records where calculated; otherwise each active employee's monthly salary as "expected"
-    const calculated = p.data || [];
+    // net_pay here is the actual salary: the processed amount if entered, else the calculation
+    const calculated = (p.data || []).map((x) => ({ ...x, net_pay: actualPay(x) }));
     const have = new Set(calculated.map((x) => x.employee_id));
     const expected = (base.data || [])
       .filter((x) => !have.has(x.employee_id) && Number(x.monthly_salary) > 0 && x.profiles && x.profiles.role !== 'admin' && x.profiles.status !== 'inactive')

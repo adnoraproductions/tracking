@@ -4,7 +4,7 @@ import { ArrowDownLeft, Hourglass, Receipt, Users, Wallet, Repeat, Plus, FileTex
 import { supabase } from '../../lib/supabase/client';
 import { money, monthRange, ymd } from '../../lib/format';
 import { Card, Stat, Button, EmptyState, Avatar, Badge } from '../../components/ui';
-import { generateRecurringInvoices, isRetainerBill, monthLedger } from './shared';
+import { actualPay, generateRecurringInvoices, isRetainerBill, monthLedger } from './shared';
 
 /**
  * One month's finances, start to finish:
@@ -23,7 +23,7 @@ export default function FinanceOverview({ ledger, month, setMonth, currency, rel
     (async () => {
       const [e, p, base] = await Promise.all([
         supabase.from('fin_expenses').select('amount').gte('expense_date', startStr).lte('expense_date', endStr),
-        supabase.from('payroll_records').select('employee_id, net_pay, status').eq('month', startStr),
+        supabase.from('payroll_records').select('*').eq('month', startStr),
         supabase.from('employee_salaries').select('employee_id, monthly_salary, profiles(role, status)'),
       ]);
       const records = p.data || [];
@@ -34,8 +34,8 @@ export default function FinanceOverview({ ledger, month, setMonth, currency, rel
         .reduce((s, x) => s + Number(x.monthly_salary || 0), 0);
       setSpend({
         expenses: (e.data || []).reduce((s, x) => s + Number(x.amount), 0),
-        salaries: records.reduce((s, x) => s + Number(x.net_pay), 0) + expected,
-        salariesPaid: records.filter((x) => x.status === 'paid').reduce((s, x) => s + Number(x.net_pay), 0),
+        salaries: records.reduce((s, x) => s + actualPay(x), 0) + expected,
+        salariesPaid: records.filter((x) => x.status === 'paid').reduce((s, x) => s + actualPay(x), 0),
         expectedOnly: expected,
       });
     })();
