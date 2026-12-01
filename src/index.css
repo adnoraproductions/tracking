@@ -2161,3 +2161,104 @@
   gap: 8px;
   align-items: center;
 }
+
+/* Search + filter bar (finance lists) */
+.filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+}
+
+.filter-bar .select {
+  width: auto;
+  min-width: 150px;
+  height: 40px;
+  flex: 0 1 auto;
+}
+
+.search-box {
+  flex: 1 1 260px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--faint);
+  box-shadow: var(--shadow-xs);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.search-box:focus-within {
+  border-color: var(--brand);
+  box-shadow: var(--ring);
+  color: var(--text-2);
+}
+
+.search-box input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 14px;
+  height: 100%;
+}
+
+.search-box input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+}
+
+.search-box button {
+  border: 0;
+  background: var(--surface-2);
+  color: var(--muted);
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.date-range {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.date-range .input {
+  width: 150px;
+  height: 40px;
+}
+
+@media (max-width: 640px) {
+  .filter-bar {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .filter-bar .search-box,
+  .filter-bar .date-range {
+    grid-column: 1 / -1;
+  }
+
+  .filter-bar .select {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .date-range .input {
+    flex: 1;
+    width: auto;
+    min-width: 0;
+  }
+}
