@@ -40,7 +40,7 @@ function RoleGate({ roles }) {
   return <Outlet />;
 }
 
-const ALL_ROLES = [USER_ROLES.EMPLOYEE, USER_ROLES.MANAGER, USER_ROLES.ADMIN];
+const ALL_ROLES = [USER_ROLES.EMPLOYEE, USER_ROLES.SOCIAL, USER_ROLES.MANAGER, USER_ROLES.ADMIN];
 
 export default function App() {
   return (
@@ -60,7 +60,7 @@ export default function App() {
                 <Route path="/social" element={<Social />} />
 
                 {/* Employees + project managers (admins don't clock in, take leave or log tasks) */}
-                <Route element={<RoleGate roles={[USER_ROLES.EMPLOYEE, USER_ROLES.MANAGER]} />}>
+                <Route element={<RoleGate roles={[USER_ROLES.EMPLOYEE, USER_ROLES.SOCIAL, USER_ROLES.MANAGER]} />}>
                   <Route path="/employee" element={<EmployeeDashboard />} />
                   <Route path="/employee/tasks" element={<MyTasks />} />
                   <Route path="/employee/leaves" element={<MyLeaves />} />

@@ -537,26 +537,18 @@ export default function EmployeeManager() {
                         />
                       </td>
                       <td data-label="Role">
-                        <div style={{ display: 'flex', backgroundColor: '#f3f4f6', borderRadius: '8px', padding: '4px' }}>
-                          <button 
-                            onClick={() => setEditForm({...editForm, role: 'employee'})}
-                            style={{ flex: 1, padding: '6px', borderRadius: '6px', border: 'none', backgroundColor: editForm.role === 'employee' ? 'white' : 'transparent', color: editForm.role === 'employee' ? 'var(--admin-text-dark)' : 'var(--admin-text-muted)', fontWeight: editForm.role === 'employee' ? '600' : '500', boxShadow: editForm.role === 'employee' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none', cursor: 'pointer', transition: 'all 0.2s', fontSize: '13px' }}
-                          >
-                            Employee
-                          </button>
-                          <button
-                            onClick={() => setEditForm({...editForm, role: 'manager'})}
-                            style={{ flex: 1, padding: '6px', borderRadius: '6px', border: 'none', backgroundColor: editForm.role === 'manager' ? 'white' : 'transparent', color: editForm.role === 'manager' ? 'var(--admin-text-dark)' : 'var(--admin-text-muted)', fontWeight: editForm.role === 'manager' ? '600' : '500', boxShadow: editForm.role === 'manager' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none', cursor: 'pointer', transition: 'all 0.2s', fontSize: '13px' }}
-                          >
-                            Manager
-                          </button>
-                          <button
-                            onClick={() => setEditForm({...editForm, role: 'admin'})}
-                            style={{ flex: 1, padding: '6px', borderRadius: '6px', border: 'none', backgroundColor: editForm.role === 'admin' ? 'white' : 'transparent', color: editForm.role === 'admin' ? 'var(--admin-text-dark)' : 'var(--admin-text-muted)', fontWeight: editForm.role === 'admin' ? '600' : '500', boxShadow: editForm.role === 'admin' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none', cursor: 'pointer', transition: 'all 0.2s', fontSize: '13px' }}
-                          >
-                            Admin
-                          </button>
-                        </div>
+                        <select
+                          className="admin-input"
+                          value={editForm.role}
+                          onChange={e => setEditForm({...editForm, role: e.target.value})}
+                          style={{ width: '100%', padding: '8px', minWidth: '170px' }}
+                          aria-label="Role"
+                        >
+                          <option value="employee">Employee</option>
+                          <option value="social_manager">Social media manager</option>
+                          <option value="manager">Project manager</option>
+                          <option value="admin">Admin</option>
+                        </select>
                       </td>
                       <td data-label="Joined">
                         <input 
@@ -598,8 +590,8 @@ export default function EmployeeManager() {
                         )}
                       </td>
                       <td data-label="Role">
-                        <span className={`admin-badge ${emp.role === 'admin' ? 'red' : emp.role === 'manager' ? 'orange' : 'gray'}`}>
-                          {emp.role || 'employee'}
+                        <span className={`admin-badge ${emp.role === 'admin' ? 'red' : emp.role === 'manager' ? 'orange' : emp.role === 'social_manager' ? 'green' : 'gray'}`}>
+                          {{ admin: 'Admin', manager: 'Project manager', social_manager: 'Social media manager', employee: 'Employee' }[emp.role] || 'Employee'}
                         </span>
                       </td>
                       <td data-label="Joined">{emp.joined_date ? new Date(emp.joined_date).toLocaleDateString() : new Date(emp.created_at).toLocaleDateString()}</td>

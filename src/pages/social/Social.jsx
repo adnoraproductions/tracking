@@ -577,7 +577,7 @@ function SocialSettings({ types, toast, reload }) {
       supabase.from('profiles').select('id, full_name, designation, role, status').order('full_name'),
       supabase.from('social_managers').select('employee_id'),
     ]);
-    setPeople((p.data || []).filter((x) => x.status !== 'inactive' && x.role === 'employee'));
+    setPeople((p.data || []).filter((x) => x.status !== 'inactive' && (x.role === 'employee' || x.role === 'social_manager')));
     setManagers(new Set((m.data || []).map((x) => x.employee_id)));
     setLoading(false);
   };
@@ -616,7 +616,7 @@ function SocialSettings({ types, toast, reload }) {
 
   return (
     <div className="grid-2">
-      <Card title="Social media managers" subtitle="Admins and project managers always have access." pad={false}>
+      <Card title="Social media managers" subtitle="Admins, project managers and anyone with the Social media manager role always have access. Tick others to give them access too." pad={false}>
         {loading ? (
           <Loading />
         ) : people.length === 0 ? (
@@ -630,7 +630,11 @@ function SocialSettings({ types, toast, reload }) {
                   <div className="list-title">{p.full_name}</div>
                   <div className="list-sub">{p.designation || 'Employee'}</div>
                 </div>
-                <input type="checkbox" checked={managers.has(p.id)} onChange={(e) => toggleManager(p.id, e.target.checked)} style={{ width: 20, height: 20, accentColor: 'var(--brand)' }} />
+                {p.role === 'social_manager' ? (
+                  <Badge tone="green">By role</Badge>
+                ) : (
+                  <input type="checkbox" checked={managers.has(p.id)} onChange={(e) => toggleManager(p.id, e.target.checked)} style={{ width: 20, height: 20, accentColor: 'var(--brand)' }} />
+                )}
               </label>
             ))}
           </div>

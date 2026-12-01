@@ -23,6 +23,8 @@ import PageTransition from '../PageTransition';
 import { Avatar, Loading } from '../ui';
 import { canUseSocial } from '../../lib/social';
 
+const ROLE_LABEL = { admin: 'Admin', manager: 'Project manager', social_manager: 'Social media manager', employee: 'Employee' };
+
 const PROFILE = { to: '/employee/settings', label: 'Profile', short: 'Profile', icon: UserRound };
 const APPROVALS = { to: '/manage/approvals', label: 'Approvals', short: 'Approvals', icon: CheckCheck, badge: 'approvals' };
 const PERFORMANCE = { to: '/manage/performance', label: 'Performance', short: 'Performance', icon: Trophy };
@@ -66,7 +68,7 @@ function buildNav(role, social) {
 /** The 4 destinations shown in the phone tab bar (the rest go under "More"). */
 function primaryTabs(role, all, social) {
   const by = (to) => all.find((i) => i.to === to);
-  if (role === 'employee' && social) return [by('/employee'), by('/employee/tasks'), by('/social'), by('/employee/leaves')];
+  if ((role === 'employee' || role === 'social_manager') && social) return [by('/employee'), by('/employee/tasks'), by('/social'), by('/employee/leaves')];
   if (role === 'admin') return [by('/admin'), by('/admin/attendance'), by('/manage/approvals'), by('/admin/finance')];
   if (role === 'manager') return [by('/employee'), by('/employee/tasks'), by('/employee/leaves'), by('/manage/approvals')];
   return [by('/employee'), by('/employee/tasks'), by('/employee/leaves'), by('/employee/attendance')];
@@ -81,7 +83,8 @@ export default function AppLayout() {
   const [social, setSocial] = useState(false);
 
   useEffect(() => {
-    if (role === 'employee') canUseSocial().then(setSocial);
+    if (role === 'social_manager') setSocial(true);
+    else if (role === 'employee') canUseSocial().then(setSocial);
   }, [role]);
 
   const sections = useMemo(() => buildNav(role, social), [role, social]);
@@ -142,7 +145,7 @@ export default function AppLayout() {
           <Avatar name={profile?.full_name} />
           <div className="sidebar-user-info">
             <div className="sidebar-user-name">{profile?.full_name || 'User'}</div>
-            <div className="sidebar-user-role">{role === 'manager' ? 'Project manager' : role}</div>
+            <div className="sidebar-user-role">{ROLE_LABEL[role] || role}</div>
           </div>
           <button className="icon-btn" onClick={signOut} title="Sign out" aria-label="Sign out">
             <LogOut size={16} />
@@ -197,7 +200,7 @@ export default function AppLayout() {
               <div>
                 <div className="strong">{profile?.full_name}</div>
                 <div className="xs muted" style={{ textTransform: 'capitalize' }}>
-                  {role === 'manager' ? 'Project manager' : role}
+                  {ROLE_LABEL[role] || role}
                 </div>
               </div>
             </div>
