@@ -22,6 +22,7 @@ export default function MyTasks() {
   const [kpis, setKpis] = useState([]);
   const [tasks, setTasks] = useState([]);
   const [plan, setPlan] = useState(null);
+  const [typeNames, setTypeNames] = useState({});
   const [holidays, setHolidays] = useState(new Set());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -52,6 +53,8 @@ export default function MyTasks() {
       ]);
       if (k.error) throw k.error;
       setPlan(plans.find((p) => p.id === assigned[profile.id]) || null);
+      const ct = await supabase.from('social_content_types').select('id, name');
+      if (!ct.error) setTypeNames(Object.fromEntries((ct.data || []).map((t) => [t.id, t.name])));
       setHolidays(new Set((hol.data || []).map((h) => h.date)));
       if (t.error) throw t.error;
       setCategories(cats);
@@ -224,6 +227,7 @@ export default function MyTasks() {
                     key={t.id}
                     task={t}
                     cat={catMap[t.category_id]}
+                    typeName={typeNames[t.content_type_id]}
                     points={taskPoints(t, catMap)}
                     onEdit={() => setEditing(t)}
                     onDelete={() => remove(t)}
@@ -239,6 +243,7 @@ export default function MyTasks() {
       <TaskModal
         task={editing}
         categories={categories.filter((c) => c.is_active || c.id === editing?.category_id)}
+        team={teamForPlan(plan)}
         onClose={() => setEditing(null)}
         onSaved={(msg) => {
           setEditing(null);
@@ -250,7 +255,7 @@ export default function MyTasks() {
   );
 }
 
-export function TaskRow({ task, cat, points, onEdit, onDelete, onSubmit, showEmployee, children }) {
+export function TaskRow({ task, cat, points, onEdit, onDelete, onSubmit, showEmployee, typeName, children }) {
   const editable = task.status !== 'approved' && task.status !== 'pending';
   return (
     <div className="list-row">
@@ -258,6 +263,13 @@ export function TaskRow({ task, cat, points, onEdit, onDelete, onSubmit, showEmp
         <div className="row wrap" style={{ gap: 8 }}>
           <span className="list-title">{task.title}</span>
           {task.quantity > 1 && <Badge>×{task.quantity}</Badge>}
+          {task.parent_task_id ? (
+            <Badge tone="amber">Correction</Badge>
+          ) : task.custom_label ? (
+            <Badge tone="violet">{task.custom_label}</Badge>
+          ) : typeName ? (
+            <Badge tone="blue">{typeName}</Badge>
+          ) : null}
         </div>
         <div className="list-sub">
           {showEmployee && <strong style={{ color: 'var(--text-2)' }}>{showEmployee} · </strong>}
@@ -299,25 +311,58 @@ export function TaskRow({ task, cat, points, onEdit, onDelete, onSubmit, showEmp
 
 const OTHER_CLIENT = '__other__';
 
-function TaskModal({ task, categories, onClose, onSaved }) {
+/** Which team's categories a person sees: designers → design, video team → video, others → all. */
+export function teamForPlan(plan) {
+  if (plan?.key === 'designer') return 'design';
+  if (plan?.key === 'video') return 'video';
+  return null;
+}
+
+function TaskModal({ task, categories, team, onClose, onSaved }) {
   const [clients, setClients] = useState([]);
-  useEffect(() => {
-    supabase.rpc('client_directory').then(({ data, error }) => !error && setClients(data || []));
-  }, []);
+  const [types, setTypes] = useState([]);
+  const [recent, setRecent] = useState([]);
   const isNew = task && !task.id;
   const [form, setForm] = useState({});
   const [saving, setSaving] = useState(null);
   const [error, setError] = useState(null);
+
+  const visibleCats = categories.filter((c) => !team || !c.team || c.team === 'all' || c.team === team || c.id === task?.category_id);
+
+  useEffect(() => {
+    if (!task) return;
+    supabase.rpc('client_directory').then(({ data, error: e }) => !e && setClients(data || []));
+    supabase
+      .from('social_content_types')
+      .select('id, name, kind, is_active, sort_order')
+      .order('sort_order')
+      .then(({ data, error: e }) => !e && setTypes((data || []).filter((t) => t.is_active)));
+    (async () => {
+      const { data: auth } = await supabase.auth.getUser();
+      const since = ymd(new Date(Date.now() - 90 * 86400000));
+      const { data } = await supabase
+        .from('daily_tasks')
+        .select('id, title, task_date, client_name, category_id, custom_label')
+        .eq('employee_id', auth.user.id)
+        .gte('task_date', since)
+        .order('task_date', { ascending: false })
+        .limit(150);
+      setRecent(data || []);
+    })();
+  }, [task]);
 
   useEffect(() => {
     if (!task) return;
     setError(null);
     setForm({
       task_date: task.task_date || ymd(new Date()),
-      category_id: task.category_id || categories[0]?.id || '',
+      category_id: task.category_id || visibleCats.find((c) => !c.is_minor)?.id || visibleCats[0]?.id || '',
       title: task.title || '',
       client_name: task.client_name || '',
       client_choice: task.client_id || (task.client_name ? OTHER_CLIENT : ''),
+      content_type_id: task.content_type_id || '',
+      custom_label: task.custom_label || '',
+      parent_task_id: task.parent_task_id || '',
       quantity: task.quantity || 1,
       link: task.link || '',
       notes: task.notes || '',
@@ -326,22 +371,40 @@ function TaskModal({ task, categories, onClose, onSaved }) {
 
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
   const cat = categories.find((c) => c.id === form.category_id);
+  const isFix = !!cat?.is_minor;
+  const kind = cat?.creative_kind || null; // 'design' | 'video' | null
+  const kindTypes = types.filter((t) => t.kind === kind || (kind && t.kind === 'other'));
+  const chosenType = types.find((t) => t.id === form.content_type_id);
+  const isOtherType = chosenType?.kind === 'other';
+  const minorIds = new Set(categories.filter((c) => c.is_minor).map((c) => c.id));
+  const fixable = recent.filter((r) => !minorIds.has(r.category_id) && r.id !== task?.id);
+
+  // keep the creative type valid when the category changes
+  useEffect(() => {
+    if (!kind || !types.length) return;
+    if (!kindTypes.some((t) => t.id === form.content_type_id)) set({ content_type_id: kindTypes.find((t) => t.kind === kind)?.id || '' });
+  }, [kind, types.length]);
 
   const save = async (status) => {
     setError(null);
-    if (!form.title?.trim()) return setError('Add a short title for the task.');
     if (!form.category_id) return setError('Choose a category.');
+    if (isFix && !form.parent_task_id) return setError('Choose which task this correction is for.');
+    if (kind && !form.content_type_id) return setError('Choose what you made.');
+    if (kind && isOtherType && !form.custom_label.trim()) return setError('Write what the other creative is, e.g. brochure.');
+    if (kind && (!form.client_choice || form.client_choice === OTHER_CLIENT)) return setError('Choose the client so the social media team gets it.');
+    if (!form.title?.trim()) return setError(isFix ? 'Write what you fixed.' : 'Add a short title for the task.');
     setSaving(status);
     const { data: auth } = await supabase.auth.getUser();
+    const listedClient = form.client_choice && form.client_choice !== OTHER_CLIENT ? form.client_choice : null;
     const payload = {
       task_date: form.task_date,
       category_id: form.category_id,
       title: form.title.trim(),
-      client_id: form.client_choice && form.client_choice !== OTHER_CLIENT ? form.client_choice : null,
-      client_name:
-        form.client_choice && form.client_choice !== OTHER_CLIENT
-          ? clients.find((c) => c.id === form.client_choice)?.name || form.client_name || null
-          : form.client_name.trim() || null,
+      client_id: isFix ? null : listedClient,
+      client_name: isFix ? null : listedClient ? clients.find((c) => c.id === listedClient)?.name || form.client_name || null : form.client_name.trim() || null,
+      content_type_id: kind ? form.content_type_id : null,
+      custom_label: kind && isOtherType ? form.custom_label.trim() : null,
+      parent_task_id: isFix ? form.parent_task_id : null,
       quantity: Math.max(1, Math.min(100, Number(form.quantity) || 1)),
       link: form.link.trim() || null,
       notes: form.notes.trim() || null,
@@ -371,37 +434,97 @@ function TaskModal({ task, categories, onClose, onSaved }) {
         <div className="form-grid">
           <Field label="Category" className="span-2">
             <select className="select" value={form.category_id || ''} onChange={(e) => set({ category_id: e.target.value })}>
-              {categories.map((c) => (
+              {visibleCats.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name} — {c.points} pts
                 </option>
               ))}
             </select>
           </Field>
-          <Field label="What did you do?" className="span-2">
-            <input className="input" value={form.title || ''} onChange={(e) => set({ title: e.target.value })} placeholder="e.g. Diwali offer poster" autoFocus />
-          </Field>
-          <Field label="Client" hint={cat?.creative_kind ? 'Pick the client so the social team can post it' : undefined}>
-            <select className="select" value={form.client_choice || ''} onChange={(e) => set({ client_choice: e.target.value })}>
-              <option value="">— No client —</option>
-              {clients.map((c) => (
-                <option key={c.id} value={c.id}>{c.name}</option>
-              ))}
-              <option value={OTHER_CLIENT}>Other / not listed…</option>
-            </select>
-          </Field>
-          {form.client_choice === OTHER_CLIENT && (
-            <Field label="Client or project name">
-              <input className="input" value={form.client_name || ''} onChange={(e) => set({ client_name: e.target.value })} placeholder="Type the name" />
+
+          {/* Design / video: what was made + for which client */}
+          {kind && (
+            <>
+              <Field label="What did you make?" className="span-2">
+                <div className="choice-chips">
+                  {kindTypes.map((t) => (
+                    <button
+                      type="button"
+                      key={t.id}
+                      className={`choice-chip ${form.content_type_id === t.id ? 'on' : ''}`}
+                      onClick={() => set({ content_type_id: t.id })}
+                    >
+                      {t.kind === 'other' ? 'Other…' : t.name}
+                    </button>
+                  ))}
+                </div>
+              </Field>
+              {isOtherType && (
+                <Field label="Name it" className="span-2" hint="This name is shown to the social media team">
+                  <input className="input" value={form.custom_label || ''} onChange={(e) => set({ custom_label: e.target.value })} placeholder="e.g. Brochure, menu card, LinkedIn banner" />
+                </Field>
+              )}
+              <Field label="Client" className="span-2" hint="The social media team sees it under this client">
+                <select className="select" value={form.client_choice === OTHER_CLIENT ? '' : form.client_choice || ''} onChange={(e) => set({ client_choice: e.target.value })}>
+                  <option value="">— Choose client —</option>
+                  {clients.map((c) => (
+                    <option key={c.id} value={c.id}>{c.name}</option>
+                  ))}
+                </select>
+              </Field>
+            </>
+          )}
+
+          {/* Small fix: which earlier task */}
+          {isFix && (
+            <Field label="Correction for which task?" className="span-2" hint="Corrections are not new creatives — pick the task you're fixing">
+              <select className="select" value={form.parent_task_id || ''} onChange={(e) => set({ parent_task_id: e.target.value })}>
+                <option value="">— Choose your task —</option>
+                {fixable.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.custom_label || r.title}
+                    {r.client_name ? ` · ${r.client_name}` : ''} · {prettyDate(r.task_date, 'dd MMM')}
+                  </option>
+                ))}
+              </select>
             </Field>
           )}
+
+          {/* Other work (e.g. shooting): optional client */}
+          {!kind && !isFix && (
+            <>
+              <Field label="Client">
+                <select className="select" value={form.client_choice || ''} onChange={(e) => set({ client_choice: e.target.value })}>
+                  <option value="">— No client —</option>
+                  {clients.map((c) => (
+                    <option key={c.id} value={c.id}>{c.name}</option>
+                  ))}
+                  <option value={OTHER_CLIENT}>Other / not listed…</option>
+                </select>
+              </Field>
+              {form.client_choice === OTHER_CLIENT && (
+                <Field label="Client or project name">
+                  <input className="input" value={form.client_name || ''} onChange={(e) => set({ client_name: e.target.value })} placeholder="Type the name" />
+                </Field>
+              )}
+            </>
+          )}
+
+          <Field label={isFix ? 'What did you fix?' : 'Short description'} className="span-2">
+            <input
+              className="input"
+              value={form.title || ''}
+              onChange={(e) => set({ title: e.target.value })}
+              placeholder={isFix ? 'e.g. Changed price and logo size' : 'e.g. Diwali offer poster'}
+            />
+          </Field>
           <Field label="Date">
             <input className="input" type="date" value={form.task_date || ''} max={ymd(new Date())} onChange={(e) => set({ task_date: e.target.value })} />
           </Field>
-          <Field label="Quantity" hint={cat ? `${(cat.points || 0) * (Number(form.quantity) || 1)} points if approved` : ''}>
+          <Field label={isFix ? 'Quantity' : 'How many'} hint={cat ? `${(cat.points || 0) * (Number(form.quantity) || 1)} points if approved` : ''}>
             <input className="input" type="number" min={1} max={100} inputMode="numeric" value={form.quantity || 1} onChange={(e) => set({ quantity: e.target.value })} />
           </Field>
-          <Field label="Link (Drive, Figma…)">
+          <Field label="Link (Drive, Figma…)" className="span-2">
             <input className="input" type="url" value={form.link || ''} onChange={(e) => set({ link: e.target.value })} placeholder="https://" />
           </Field>
           <Field label="Notes" className="span-2">

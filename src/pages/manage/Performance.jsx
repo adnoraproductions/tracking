@@ -547,7 +547,7 @@ function KpiModal({ person, categories, kpis, onClose, onSaved }) {
 function RulesSettings({ categories, settings, onSaved }) {
   const [cats, setCats] = useState(categories);
   const [s, setS] = useState(settings);
-  const [newCat, setNewCat] = useState({ name: '', points: 10, is_minor: false });
+  const [newCat, setNewCat] = useState({ name: '', points: 10, is_minor: false, team: 'all' });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
 
@@ -574,10 +574,10 @@ function RulesSettings({ categories, settings, onSaved }) {
       if (e1) throw e1;
       for (const c of cats) {
         const orig = categories.find((o) => o.id === c.id);
-        if (orig && (orig.name !== c.name || orig.points !== num(c.points) || orig.is_minor !== c.is_minor || orig.is_active !== c.is_active)) {
+        if (orig && (orig.name !== c.name || orig.points !== num(c.points) || orig.is_minor !== c.is_minor || orig.is_active !== c.is_active || (orig.team || 'all') !== (c.team || 'all'))) {
           const { error: e2 } = await supabase
             .from('task_categories')
-            .update({ name: c.name.trim(), points: num(c.points), is_minor: c.is_minor, is_active: c.is_active })
+            .update({ name: c.name.trim(), points: num(c.points), is_minor: c.is_minor, is_active: c.is_active, team: c.team || 'all' })
             .eq('id', c.id);
           if (e2) throw e2;
         }
@@ -587,10 +587,11 @@ function RulesSettings({ categories, settings, onSaved }) {
           name: newCat.name.trim(),
           points: num(newCat.points),
           is_minor: newCat.is_minor,
+          team: newCat.team || 'all',
           sort_order: cats.length + 1,
         });
         if (e3) throw e3;
-        setNewCat({ name: '', points: 10, is_minor: false });
+        setNewCat({ name: '', points: 10, is_minor: false, team: 'all' });
       }
       await onSaved('Settings saved');
     } catch (e) {
@@ -604,14 +605,15 @@ function RulesSettings({ categories, settings, onSaved }) {
 
   return (
     <div className="stack">
-      <Card title="Task categories & points" subtitle="Changes apply to tasks approved from now on." pad={false}>
+      <Card title="Task categories & points" subtitle="Designers and the video team only see their own categories (based on their incentive plan). Small fixes must be linked to an earlier task." pad={false}>
         <div className="table-wrap">
           <table className="table responsive">
             <thead>
               <tr>
                 <th>Category</th>
                 <th>Points</th>
-                <th>Small work</th>
+                <th>Shown to</th>
+                <th>Small fix</th>
                 <th>Active</th>
               </tr>
             </thead>
@@ -620,14 +622,28 @@ function RulesSettings({ categories, settings, onSaved }) {
                 <tr key={c.id}>
                   <td data-label="Category"><input className="input" value={c.name} onChange={(e) => setCat(c.id, { name: e.target.value })} /></td>
                   <td data-label="Points"><input className="input" style={{ width: 90 }} type="number" min={0} value={c.points} onChange={(e) => setCat(c.id, { points: e.target.value })} /></td>
-                  <td data-label="Small work"><input type="checkbox" checked={c.is_minor} onChange={(e) => setCat(c.id, { is_minor: e.target.checked })} style={chk} /></td>
+                  <td data-label="Shown to">
+                    <select className="select" style={{ width: 150 }} value={c.team || 'all'} onChange={(e) => setCat(c.id, { team: e.target.value })}>
+                      <option value="all">Everyone</option>
+                      <option value="design">Designers</option>
+                      <option value="video">Video team</option>
+                    </select>
+                  </td>
+                  <td data-label="Small fix"><input type="checkbox" checked={c.is_minor} onChange={(e) => setCat(c.id, { is_minor: e.target.checked })} style={chk} /></td>
                   <td data-label="Active"><input type="checkbox" checked={c.is_active} onChange={(e) => setCat(c.id, { is_active: e.target.checked })} style={chk} /></td>
                 </tr>
               ))}
               <tr>
                 <td data-label="New category"><input className="input" placeholder="+ New category" value={newCat.name} onChange={(e) => setNewCat({ ...newCat, name: e.target.value })} /></td>
                 <td data-label="Points"><input className="input" style={{ width: 90 }} type="number" min={0} value={newCat.points} onChange={(e) => setNewCat({ ...newCat, points: e.target.value })} /></td>
-                <td data-label="Small work"><input type="checkbox" checked={newCat.is_minor} onChange={(e) => setNewCat({ ...newCat, is_minor: e.target.checked })} style={chk} /></td>
+                <td data-label="Shown to">
+                  <select className="select" style={{ width: 150 }} value={newCat.team} onChange={(e) => setNewCat({ ...newCat, team: e.target.value })}>
+                    <option value="all">Everyone</option>
+                    <option value="design">Designers</option>
+                    <option value="video">Video team</option>
+                  </select>
+                </td>
+                <td data-label="Small fix"><input type="checkbox" checked={newCat.is_minor} onChange={(e) => setNewCat({ ...newCat, is_minor: e.target.checked })} style={chk} /></td>
                 <td data-label="" />
               </tr>
             </tbody>

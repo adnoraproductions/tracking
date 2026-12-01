@@ -397,7 +397,7 @@ function UpdatePostings({ report, data, setData, month, clientId, setClientId, t
               <div className="soc-row soc-row-head">
                 <span>Content</span>
                 <span>Posted</span>
-                <span>Created</span>
+                <span>Created (from tasks)</span>
               </div>
               {current.rows.map((r) => (
                 <div className="soc-row" key={r.type.id}>
@@ -426,16 +426,15 @@ function UpdatePostings({ report, data, setData, month, clientId, setClientId, t
                     value={r.posted}
                     busy={busy === `${r.type.id}-posted`}
                     onMinus={() => subtract(r.type.id, 'posted')}
-                    onPlus={() => (r.type.kind === 'other' ? setOtherFor({ type: r.type, stage: 'posted' }) : setPickFor(r.type))}
+                    onPlus={() => setPickFor(r.type)}
                   />
-                  <Stepper
-                    label="Created"
-                    value={r.created}
-                    muted
-                    busy={busy === `${r.type.id}-created`}
-                    onMinus={() => subtract(r.type.id, 'created')}
-                    onPlus={() => (r.type.kind === 'other' ? setOtherFor({ type: r.type, stage: 'created' }) : add(r.type.id, 'created'))}
-                  />
+                  <div className="created-box" title="Filled in automatically from the team's tasks">
+                    <span className="stepper-label">Created</span>
+                    <div className="created-val">
+                      <span className="tabular">{r.created}</span>
+                      {r.awaiting > 0 && <span className="created-wait">+{r.awaiting} awaiting approval</span>}
+                    </div>
+                  </div>
                   {r.type.kind === 'other' && (
                     <OtherEntries logs={clientLogs.filter((l) => l.type_id === r.type.id)} />
                   )}
@@ -499,8 +498,10 @@ function UpdatePostings({ report, data, setData, month, clientId, setClientId, t
           toast(rows.length > 1 ? `${rows.length} tasks posted` : 'Task posted');
         }}
         onPostWithoutTask={async (typeId) => {
+          const t = data.types.find((x) => x.id === typeId);
           setPickFor(null);
-          await add(typeId, 'posted');
+          if (t?.kind === 'other') setOtherFor({ type: t, stage: 'posted' });
+          else await add(typeId, 'posted');
         }}
       />
 

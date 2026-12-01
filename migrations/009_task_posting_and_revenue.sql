@@ -134,6 +134,8 @@ CREATE TRIGGER trg_social_logs_billing_sync AFTER INSERT OR UPDATE ON public.soc
   FOR EACH ROW EXECUTE FUNCTION public.social_logs_billing_sync();
 
 -- 6. Task picker for the social team: approved, postable, not yet posted, in a month
+--    (if you re-run this file after 010, run 010 again afterwards)
+DROP FUNCTION IF EXISTS public.social_postable_tasks(DATE, TEXT);
 CREATE OR REPLACE FUNCTION public.social_postable_tasks(p_month DATE, p_kind TEXT)
 RETURNS TABLE (
   id UUID, task_date DATE, title TEXT, quantity INTEGER, category TEXT,

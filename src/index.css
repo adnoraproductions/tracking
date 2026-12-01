@@ -2774,3 +2774,82 @@
     padding: 0 12px 14px;
   }
 }
+
+/* Choice chips (task form: what did you make?) */
+.choice-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.choice-chip {
+  height: 38px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.choice-chip:hover {
+  border-color: var(--text-2);
+}
+
+.choice-chip.on {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #fff;
+}
+
+/* Created count (read-only, from tasks) */
+.created-box {
+  width: 132px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.created-val {
+  width: 100%;
+  min-height: 44px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 6px;
+}
+
+.created-val > span:first-child {
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.created-wait {
+  font-size: 10px;
+  font-weight: 600;
+  color: #b54708;
+  text-align: center;
+  line-height: 1.2;
+}
+
+@media (max-width: 560px) {
+  .created-box {
+    width: 100%;
+  }
+}
+
+.picker-type {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--blue-50);
+  color: var(--blue);
+}

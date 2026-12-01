@@ -20,6 +20,11 @@ export default function Approvals() {
   const [tasks, setTasks] = useState([]);
   const [leaves, setLeaves] = useState([]);
   const [counts, setCounts] = useState({ tasks: 0, leaves: 0 });
+  const [typeNames, setTypeNames] = useState({});
+
+  useEffect(() => {
+    supabase.from('social_content_types').select('id, name').then(({ data, error: e }) => !e && setTypeNames(Object.fromEntries((data || []).map((t) => [t.id, t.name]))));
+  }, []);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [employee, setEmployee] = useState('all');
@@ -222,7 +227,7 @@ export default function Approvals() {
                 >
                   <div className="list">
                     {list.map((t) => (
-                      <TaskRow key={t.id} task={t} cat={catMap[t.category_id]} points={taskPoints(t, catMap)} showEmployee={null}>
+                      <TaskRow key={t.id} task={t} cat={catMap[t.category_id]} points={taskPoints(t, catMap)} showEmployee={null} typeName={typeNames[t.content_type_id]}>
                         {view === 'pending' ? (
                           <>
                             <input type="checkbox" style={{ width: 18, height: 18, accentColor: 'var(--brand)' }} checked={selected.has(t.id)} onChange={() => toggle(t.id)} aria-label="Select task" />
