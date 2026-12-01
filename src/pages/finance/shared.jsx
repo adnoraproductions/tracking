@@ -32,6 +32,46 @@ export async function loadLedger() {
   return { clients: c.data || [], invoices, payments: p.data || [] };
 }
 
+/* ---------------- Month rules (one place, used by every finance tab) ----------------
+ * A bill belongs to the month it is for: its retainer month if set, otherwise its bill date.
+ * A payment counts in the month the money was received.
+ */
+export const billMonthKey = (inv) => String(inv.period_month || inv.issue_date || '').slice(0, 7);
+export const monthKey = (d) => format(d, 'yyyy-MM');
+
+export function monthLedger({ invoices, payments }, month) {
+  const key = monthKey(month);
+  const bills = invoices.filter((i) => billMonthKey(i) === key);
+  const live = bills.filter((i) => !i.is_cancelled);
+  const billed = live.reduce((s, i) => s + Number(i.amount), 0);
+  const collectedOnBills = live.reduce((s, i) => s + i.paid, 0);
+  const due = live.reduce((s, i) => s + i.balance, 0);
+  const overdue = live.filter((i) => i.state === 'overdue').reduce((s, i) => s + i.balance, 0);
+  const receivedPayments = payments.filter((p) => String(p.paid_on).slice(0, 7) === key);
+  const received = receivedPayments.reduce((s, p) => s + Number(p.amount), 0);
+  // unpaid bills from earlier months, grouped by month (shown as a reminder, never added to this month)
+  const earlier = {};
+  for (const i of invoices) {
+    const k = billMonthKey(i);
+    if (k < key && !i.is_cancelled && i.balance > 0) {
+      const e = (earlier[k] ||= { key: k, total: 0, count: 0 });
+      e.total += i.balance;
+      e.count += 1;
+    }
+  }
+  return {
+    key,
+    bills,
+    billed,
+    collectedOnBills,
+    due,
+    overdue,
+    received,
+    receivedPayments,
+    earlierDue: Object.values(earlier).sort((x, y) => y.key.localeCompare(x.key)),
+  };
+}
+
 export const INVOICE_STATE = {
   paid: { label: 'Paid', tone: 'green' },
   partial: { label: 'Part paid', tone: 'blue' },

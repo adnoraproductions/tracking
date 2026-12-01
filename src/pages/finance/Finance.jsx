@@ -77,7 +77,7 @@ export default function Finance() {
     addPayment: (preset = {}) => setPaymentEdit(preset),
     editPayment: (p) => setPaymentEdit(p),
   };
-  const shared = { ledger, month, currency, reload, actions, toast, setTab: changeTab };
+  const shared = { ledger, month, setMonth, currency, reload, actions, toast, setTab: changeTab };
 
   return (
     <div className="stack">

@@ -66,7 +66,7 @@ export default function Clients({ ledger, currency, actions }) {
               <div className="list-end wrap-mobile">
                 <div style={{ textAlign: 'right', marginRight: 6 }}>
                   <div className={`strong tabular ${stats[c.id]?.balance > 0 ? 'text-amber' : ''}`}>{money(stats[c.id]?.balance, currency)}</div>
-                  <div className="xs muted">pending</div>
+                  <div className="xs muted">pending (all months)</div>
                 </div>
                 <Button size="sm" onClick={() => actions.addInvoice({ client_id: c.id, amount: c.client_type === 'recurring' ? c.monthly_fee : '' })}>Bill</Button>
                 <Button size="sm" icon={IndianRupee} onClick={() => actions.addPayment({ client_id: c.id })}>Paid</Button>

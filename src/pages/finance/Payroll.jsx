@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { eachDayOfInterval, endOfMonth, format, isAfter, startOfDay } from 'date-fns';
+import { eachDayOfInterval, endOfMonth, format, isAfter, parseISO, startOfDay } from 'date-fns';
 import { Banknote, Settings2, RefreshCw, Download, CheckCircle2, Info, Check, TrendingDown, TrendingUp } from 'lucide-react';
 import { supabase } from '../../lib/supabase/client';
 import { friendlyError, cleanDbMessage } from '../../lib/hr';
@@ -158,14 +158,14 @@ export default function Payroll({ month, currency, toast, settings }) {
     const total = rowsToPay.reduce((s, r) => s + Number(r.shown.net_pay), 0);
     const ok = await confirm({
       title: rowsToPay.length > 1 ? `Pay ${rowsToPay.length} employees?` : `Pay ${rowsToPay[0].person.full_name}?`,
-      message: `${money(total, currency)} will be marked as paid today (${format(new Date(), 'dd MMM yyyy')}). It will also count in this month's expenses.`,
+      message: `${money(total, currency)} will be recorded as released on ${format(monthEnd, 'dd MMM yyyy')}, the last day of ${format(month, 'MMMM')}. It counts in ${format(month, 'MMMM')}'s expenses.`,
       confirmLabel: 'Mark as paid',
     });
     if (!ok) return;
     setBusy('pay');
     const payload = rowsToPay.map((r) => {
       const { id, created_at, updated_at, ...base } = r.record || r.computed;
-      return { ...base, status: 'paid', paid_on: ymd(new Date()), net_pay: calcNet(base) };
+      return { ...base, status: 'paid', paid_on: ymd(monthEnd), net_pay: calcNet(base) };
     });
     const { error: err } = await supabase.from('payroll_records').upsert(payload, { onConflict: 'employee_id,month' });
     setBusy(false);
@@ -397,7 +397,8 @@ function PayslipModal({ row, currency, onClose, onSaved }) {
     if (!row) return;
     setError(null);
     const base = row.record || row.computed;
-    setF({ ...base, paid_on: base.paid_on || ymd(new Date()) });
+    // salaries are released on the last day of their month
+    setF({ ...base, paid_on: base.paid_on || ymd(endOfMonth(parseISO(base.month))) });
   }, [row]);
 
   if (!row || !f) return null;
@@ -488,7 +489,7 @@ function PayslipModal({ row, currency, onClose, onSaved }) {
             <input className="input" type="number" min={0} value={f.other_deduction} disabled={locked} onChange={(e) => set({ other_deduction: e.target.value })} />
           </Field>
           {!locked && (
-            <Field label="Paid on">
+            <Field label="Released on" hint="Salaries are released on the last day of the month">
               <input className="input" type="date" value={f.paid_on || ''} onChange={(e) => set({ paid_on: e.target.value })} />
             </Field>
           )}

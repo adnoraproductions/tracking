@@ -1,11 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import { format, parseISO } from 'date-fns';
 import { Plus, FileText, Pencil, Trash2, Wallet, Search, X } from 'lucide-react';
-import { money, monthRange } from '../../lib/format';
+import { money } from '../../lib/format';
 import { Card, Button, Segmented, EmptyState, useConfirm } from '../../components/ui';
-import { InvoiceStateBadge, deleteInvoice } from './shared';
+import { InvoiceStateBadge, deleteInvoice, monthLedger } from './shared';
 
-export default function Invoices({ ledger, month, currency, actions, reload, toast }) {
+export default function Invoices({ ledger, month, setMonth, currency, actions, reload, toast }) {
   const { clients, invoices, payments } = ledger;
   const confirm = useConfirm();
   const [view, setView] = useState('pending');
@@ -13,7 +13,6 @@ export default function Invoices({ ledger, month, currency, actions, reload, toa
   const setFilter = (patch) => setF((x) => ({ ...x, ...patch }));
   const clientMap = useMemo(() => Object.fromEntries(clients.map((c) => [c.id, c])), [clients]);
   const nameOf = (id) => clientMap[id]?.name || '—';
-  const { startStr, endStr } = monthRange(month);
   const q = f.q.trim().toLowerCase();
   const active = Object.keys(EMPTY_FILTERS).some((k) => f[k] !== EMPTY_FILTERS[k]);
 
@@ -34,10 +33,11 @@ export default function Invoices({ ledger, month, currency, actions, reload, toa
     return true;
   };
 
+  // Everything here belongs to the selected month only (see monthLedger in shared.jsx)
+  const ml = monthLedger(ledger, month);
   let rows = [];
-  if (view === 'pending') rows = invoices.filter((i) => i.balance > 0);
-  if (view === 'month') rows = invoices.filter((i) => i.issue_date >= startStr && i.issue_date <= endStr);
-  if (view === 'all') rows = invoices;
+  if (view === 'pending') rows = ml.bills.filter((i) => i.balance > 0);
+  if (view === 'all' || view === 'month') rows = ml.bills;
   rows = rows.filter((i) => {
     if (!matchClient(i.client_id)) return false;
     if (f.status && i.state !== f.status) return false;
@@ -51,7 +51,7 @@ export default function Invoices({ ledger, month, currency, actions, reload, toa
   });
   rows = sortBills(rows, f.sort, nameOf);
 
-  let monthPayments = payments.filter((p) => p.paid_on >= startStr && p.paid_on <= endStr);
+  let monthPayments = ml.receivedPayments;
   monthPayments = monthPayments.filter((p) => {
     if (!matchClient(p.client_id)) return false;
     if (f.from && p.paid_on < f.from) return false;
@@ -74,9 +74,8 @@ export default function Invoices({ ledger, month, currency, actions, reload, toa
           value={view}
           onChange={setView}
           options={[
-            { value: 'pending', label: 'Pending' },
-            { value: 'month', label: `Billed in ${format(month, 'MMM')}` },
-            { value: 'all', label: 'All bills' },
+            { value: 'pending', label: `Due for ${format(month, 'MMM')}` },
+            { value: 'all', label: `All ${format(month, 'MMM')} bills` },
             { value: 'payments', label: `Received in ${format(month, 'MMM')}` },
           ]}
         />
@@ -85,6 +84,22 @@ export default function Invoices({ ledger, month, currency, actions, reload, toa
           <Button variant="primary" icon={Plus} onClick={() => actions.addInvoice()} disabled={!clients.length}>New bill</Button>
         </div>
       </div>
+
+      {ml.earlierDue.length > 0 && view !== 'payments' && (
+        <div className="earlier-due">
+          <span className="small">
+            Still due from earlier months:{' '}
+            {ml.earlierDue.slice(0, 4).map((e, idx) => (
+              <React.Fragment key={e.key}>
+                {idx > 0 && ' · '}
+                <button type="button" className="link-btn" onClick={() => setMonth(parseISO(`${e.key}-01`))}>
+                  {format(parseISO(`${e.key}-01`), 'MMM yyyy')} {money(e.total, currency)}
+                </button>
+              </React.Fragment>
+            ))}
+          </span>
+        </div>
+      )}
 
       <div className="card filter-bar">
         <label className="search-box">
@@ -176,14 +191,14 @@ export default function Invoices({ ledger, month, currency, actions, reload, toa
         </Card>
       ) : (
         <Card
-          title={view === 'pending' ? 'Pending bills' : 'Bills'}
+          title={view === 'pending' ? `Due for ${format(month, 'MMMM')}` : `${format(month, 'MMMM')} bills`}
           subtitle={`${rows.length} bill${rows.length === 1 ? '' : 's'} · ${money(total, currency)}${view === 'pending' ? ' to collect' : ''}`}
           pad={false}
         >
           {rows.length === 0 ? (
             <EmptyState
               icon={FileText}
-              title={active ? 'No bills match your filters' : view === 'pending' ? 'No pending bills' : 'No bills'}
+              title={active ? 'No bills match your filters' : view === 'pending' ? `Nothing due for ${format(month, 'MMMM')}` : `No bills for ${format(month, 'MMMM')}`}
               text={!clients.length ? 'Add a client first.' : ''}
               action={active && <Button size="sm" onClick={() => setF(EMPTY_FILTERS)}>Clear filters</Button>}
             />

@@ -2853,3 +2853,46 @@
   background: var(--blue-50);
   color: var(--blue);
 }
+
+/* Monthly P&L lines inside the hero */
+.pnl {
+  min-width: 260px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.pnl-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.pnl-row strong {
+  color: #fff;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.pnl-row.total {
+  border-top: 1px solid rgba(255, 255, 255, 0.16);
+  padding-top: 6px;
+  color: #fff;
+  font-weight: 600;
+}
+
+@media (max-width: 640px) {
+  .pnl {
+    min-width: 0;
+    width: 100%;
+  }
+}
+
+.earlier-due {
+  padding: 10px 14px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  color: var(--text-2);
+}
